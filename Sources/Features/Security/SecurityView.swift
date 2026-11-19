@@ -138,8 +138,13 @@ final class SecurityFeedViewModel: ObservableObject {
     /// после смены фильтра оставлял старые данные под новым чипом без ошибки.
     private var shownKey = ""
 
+    /// Номер перечитывания: догрузка («Показать ещё»), начатая до обновления, свой ответ отбрасывает —
+    /// иначе страница по before_id встала бы к новому списку с дырой.
+    private var loadGen = 0
+
     func load() async {
         if feed == nil { state = .loading }
+        loadGen += 1
         let key = "\(days)|\(action)"
         do {
             let r = try await API.shared.securityFeed(days: days, action: action.isEmpty ? nil : action)
@@ -170,12 +175,13 @@ final class SecurityFeedViewModel: ObservableObject {
         guard serverHasMore, !loadingMore, let before = feed?.nextBeforeId else { return }
         let key = "\(days)|\(action)"
         guard key == shownKey else { return }
+        let myGen = loadGen
         loadingMore = true
         defer { loadingMore = false }
         moreError = nil
         do {
             let r = try await API.shared.securityFeed(days: days, action: action.isEmpty ? nil : action, beforeId: before)
-            guard key == "\(days)|\(action)", key == shownKey else { return }
+            guard key == "\(days)|\(action)", key == shownKey, myGen == loadGen else { return }
             let known = Set((feed?.items ?? []).compactMap(\.entryId))
             let fresh = (r.items ?? []).filter { e in e.entryId.map { !known.contains($0) } ?? false }
             feed?.items = (feed?.items ?? []) + fresh
@@ -231,7 +237,7 @@ private struct SecurityFeedTab: View {
         .listState(vm.state, isEmpty: vm.visible.isEmpty && vm.feed?.enabled != false,
                    emptyIcon: "doc.text.magnifyingglass", emptyTitle: "Журнал пуст",
                    retry: { Task { await vm.load() } })
-        .task { await vm.load() }
+        .task { await vm.load() }  // как раньше: журнал безопасности свежий при каждом заходе
     }
 
     private var filters: some View {

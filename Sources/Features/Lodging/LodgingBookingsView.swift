@@ -44,38 +44,53 @@ final class LodgingBookingsViewModel: ObservableObject {
     /// Сбой догрузки: список не стираем, показываем под ним с «Повторить».
     @Published var moreError: String?
 
-    func load() async {
+    /// silent = true — тихое обновление (возврат на вкладку, фон, push, после действия): если список уже
+    /// показан, свежая первая страница сливается по id, а догруженные страницы не схлопываются.
+    /// false — полный сброс до первой страницы («потянуть вниз», смена чипа).
+    func load(silent: Bool = false) async {
+        let quiet = silent && state == .loaded && !items.isEmpty
         task?.cancel()
         gen += 1
         loadingMore = false
-        moreError = nil
-        if items.isEmpty { state = .loading }
-        error = nil
-        info = nil
+        if !quiet {
+            moreError = nil
+            if items.isEmpty { state = .loading }
+            error = nil
+            info = nil
+        }
         let asked = status
         let my = gen
         let t = Task { @MainActor in
-            await self.reload(asked, gen: my)
+            await self.reload(asked, gen: my, quiet: quiet)
         }
         task = t
         await t.value
     }
 
-    private func reload(_ asked: String, gen my: Int) async {
+    private func reload(_ asked: String, gen my: Int, quiet: Bool = false) async {
         do {
             let resp = try await API.shared.lodgingBookings(status: asked.isEmpty ? nil : asked,
                                                            page: 1, perPage: Self.pageSize)
             // Ответ устаревшего запроса не применяем.
             guard !Task.isCancelled, asked == status, my == gen else { return }
-            items = Self.unique(resp.items ?? [])
+            let fresh = Self.unique(resp.items ?? [])
             today = resp.today   // «сегодня» — только с первой страницы
-            page = 1
-            hasMore = resp.hasMore ?? false
+            if quiet && items.count > Self.pageSize {
+                // Догружено больше одной страницы: свежая первая страница сверху, остальное — без дублей.
+                // Без dropFirst: новая бронь сдвигает старые, и бронь с края первой страницы иначе пропадала.
+                let ids = Set(fresh.map { $0.id })
+                items = fresh + items.filter { !ids.contains($0.id) }
+            } else {
+                items = fresh
+                page = 1
+                hasMore = resp.hasMore ?? false
+            }
             state = .loaded
         } catch is CancellationError {
         } catch {
             // Ошибка запроса по прежнему чипу — уже не про то, что на экране.
             guard asked == status, my == gen else { return }
+            if quiet { return }
             if items.isEmpty { state = .failed(error.localizedDescription) }
             else { self.error = error.localizedDescription }
         }
@@ -162,13 +177,13 @@ final class LodgingBookingsViewModel: ObservableObject {
             // load() начинает с error = nil; info = nil — раньше текст об
             // удержании и возврате стирался, не успев появиться. Ставим после.
             let note = info
-            await load()
+            await load()  // после действия — как раньше, полное перечитывание: статус брони в хвосте не устареет
             info = note
             return true
         } catch {
             let msg = error.localizedDescription
             // 409 «статус только что изменился» — список надо перечитать.
-            await load()
+            await load()  // после действия — как раньше, полное перечитывание: статус брони в хвосте не устареет
             // Ошибку — после перезагрузки: иначе она стиралась, и кнопка
             // «Заселить» на 403/409/422 выглядела неработающей.
             self.error = msg
@@ -282,23 +297,23 @@ struct LodgingBookingsView: View {
                     LodgingCounterBookingSheet(vm: vm)
                 }
             }
-            .task { await vm.load() }
+            .task { await vm.load(silent: true) }
             // Поллер нашёл новую бронь — открытый список перечитываем сам,
             // иначе звенело, а на экране её не было до «потянуть вниз».
             .onChange(of: poller.newCount) { n in
-                if n > 0 { Task { await vm.load() } }
+                if n > 0 { Task { await vm.load(silent: true) } }
             }
             // Из фона — перечитываем: «Заезды/Выезды сегодня» и кнопки по датам
             // оставались вчерашними, отмены гостей не были видны до «потянуть вниз».
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
-                Task { await vm.load() }
+                Task { await vm.load(silent: true) }
             }
             // Push о брони (новая, отмена гостем, заявка) без type: на открытом
             // приложении поллер его не видит, и тап давал старый список.
             // Перечитываем и показываем «Все», чтобы бронь не пряталась за чипом.
             .onReceive(router.$requestedTab.receive(on: DispatchQueue.main)) { t in
                 guard t == "orders" else { return }
-                if vm.status.isEmpty { Task { await vm.load() } } else { vm.setStatus("") }
+                if vm.status.isEmpty { Task { await vm.load(silent: true) } } else { vm.setStatus("") }
             }
         }
     }

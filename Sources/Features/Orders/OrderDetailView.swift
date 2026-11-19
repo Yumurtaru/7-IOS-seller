@@ -770,7 +770,14 @@ struct OrderEditSheet: View {
     }
 
     private var goods: Decimal {
-        editable.reduce(Decimal(0)) { acc, it in acc + (it.price ?? 0) * (parsed(it) ?? 0) }
+        // Как сервер (core/OrderEdit.php): каждая строка округляется до копейки, потом сумма.
+        // Количество штучных товаров сервер ещё приведёт к правилу товара — поэтому «≈».
+        editable.reduce(Decimal(0)) { acc, it in
+            var raw = (it.price ?? 0) * (parsed(it) ?? 0)
+            var line = Decimal()
+            NSDecimalRound(&line, &raw, 2, .plain)
+            return acc + line
+        }
     }
     private var allValid: Bool { editable.allSatisfy { parsed($0) != nil } }
     private var anyLeft: Bool { editable.contains { (parsed($0) ?? 0) > 0 } }
@@ -820,7 +827,7 @@ struct OrderEditSheet: View {
                     HStack {
                         Text("Товары после правки")
                         Spacer()
-                        Text(Money.rub(goods)).fontWeight(.semibold)
+                        Text("≈ \(Money.rub(goods))").fontWeight(.semibold)
                     }
                     if !anyLeft {
                         Text("Нельзя убрать все позиции — отмените заказ целиком.")

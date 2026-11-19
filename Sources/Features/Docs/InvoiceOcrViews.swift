@@ -158,21 +158,31 @@ final class OcrHomeViewModel: ObservableObject {
     var busy: Bool { preparing || uploading }
     var hasMoreHistory: Bool { history.count < historyTotal }
 
-    func loadHistory() async {
+    /// full = true — полный сброс до первой страницы («потянуть вниз»); full = false — тихое обновление при
+    /// возврате на экран: если история уже показана, свежая первая страница сливается по id сверху.
+    func loadHistory(full: Bool = true) async {
         gen += 1
         let my = gen
+        let silent = !full && state == .loaded && !history.isEmpty
         if history.isEmpty { state = .loading }
         do {
             let h = try await API.shared.ocrHistory(page: 1)
             guard my == gen else { return }
-            history = h.items
-            historyTotal = h.total ?? h.items.count
-            page = 1
+            if silent {
+                let fresh = Set(h.items.map { $0.id })
+                history = h.items + history.filter { !fresh.contains($0.id) }
+                historyTotal = h.total ?? historyTotal
+            } else {
+                history = h.items
+                historyTotal = h.total ?? h.items.count
+                page = 1
+            }
             state = .loaded
         } catch is CancellationError {
             if my == gen && state == .loading { state = .idle }   // отмена: спиннер не должен висеть
         } catch {
             guard my == gen else { return }
+            if silent { return }
             state = .failed(SellerNewErrors.text(error))
         }
     }
@@ -181,8 +191,10 @@ final class OcrHomeViewModel: ObservableObject {
         guard hasMoreHistory, !loadingMore else { return }
         loadingMore = true
         defer { loadingMore = false }
+        let my = gen
         do {
             let h = try await API.shared.ocrHistory(page: page + 1)
+            guard my == gen else { return }
             let known = Set(history.map { $0.id })
             history += h.items.filter { !known.contains($0.id) }
             historyTotal = h.total ?? historyTotal
@@ -357,7 +369,7 @@ struct InvoiceOcrHomeView: View {
         .refreshable { await vm.loadHistory() }
         .task {
             await feature.refresh(shopId: Session.shared.activeShopId)
-            await vm.loadHistory()
+            await vm.loadHistory(full: false)
         }
         .sheet(item: $picker) { p in
             switch p {
@@ -531,6 +543,7 @@ final class OcrReviewViewModel: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var pollGen = 0
     private var failStreak = 0
+    private var loadGen = 0
 
     init(jobId: Int) { self.jobId = jobId }
 
@@ -553,8 +566,11 @@ final class OcrReviewViewModel: ObservableObject {
 
     func load() async {
         if job == nil { state = .loading }
+        let myLoad = loadGen
         do {
             let j = try await API.shared.ocrJob(id: jobId)
+            // Пока шла загрузка, `run` применил правку строки — старый ответ её не откатывает.
+            guard myLoad == loadGen else { return }
             job = j
             state = .loaded
         } catch is CancellationError {
@@ -625,9 +641,11 @@ final class OcrReviewViewModel: ObservableObject {
     func run(_ op: () async throws -> OcrJob) async -> String? {
         guard !busy else { return "Подождите, предыдущее действие ещё выполняется" }
         busy = true
+        loadGen += 1
         defer { busy = false }
         do {
             let j = try await op()
+            loadGen += 1
             job = j
             state = .loaded
             return nil

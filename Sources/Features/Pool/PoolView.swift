@@ -561,7 +561,7 @@ struct PoolCallDetailView: View {
             if let c = call {
                 VStack(spacing: 14) {
                     PoolCallCard(call: c, onChanged: { updated in
-                        if let u = updated { call = u } else { Task { await load() } }
+                        if let u = updated { gen += 1; call = u } else { Task { await load() } }
                     }, onNewCall: { created in
                         // Новый вызов с другим водителем — его карточка вместо прежней.
                         gen += 1
@@ -786,6 +786,7 @@ struct PoolLedgerView: View {
     @State private var page = 1
     @State private var canMore = false
     @State private var loadingMore = false
+    @State private var gen = 0
 
     private static let perPage = 50   // CourierPool::sellerLedger, $per = 50
 
@@ -837,16 +838,20 @@ struct PoolLedgerView: View {
     }
 
     private func load() async {
+        gen += 1
+        let my = gen
         if rows.isEmpty { state = .loading }
         do {
             let list = try await API.shared.poolLedger(courierId: courierId, page: 1)
+            guard my == gen else { return }
             rows = list
             page = 1
             canMore = list.count >= Self.perPage
             state = .loaded
         } catch is CancellationError {
-            if state == .loading { state = .idle }   // отмена: спиннер не должен висеть
+            if my == gen && state == .loading { state = .idle }   // отмена: спиннер не должен висеть
         } catch {
+            guard my == gen else { return }
             state = .failed(error.localizedDescription)
         }
     }
@@ -855,13 +860,17 @@ struct PoolLedgerView: View {
         guard canMore, !loadingMore else { return }
         loadingMore = true
         defer { loadingMore = false }
+        let my = gen
         do {
             let list = try await API.shared.poolLedger(courierId: courierId, page: page + 1)
+            // Пока грузили, список перечитали с первой страницы — эта страница уже не по порядку.
+            guard my == gen else { return }
             page += 1
             let known = Set(rows.compactMap { $0.id })
             rows += list.filter { !known.contains($0.id ?? 0) }
             canMore = list.count >= Self.perPage
         } catch {
+            guard my == gen else { return }
             canMore = false
         }
     }

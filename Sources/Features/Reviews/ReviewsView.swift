@@ -28,21 +28,31 @@ final class ReviewsViewModel: ObservableObject {
         (nil, "Все"), ("pending", "На модерации"), ("approved", "Опубликованы"), ("rejected", "Отклонены"),
     ]
 
-    func load() async {
+    /// silent = true — тихое обновление (возврат на экран, после ответа): если список уже показан, свежая
+    /// первая страница сливается по id, догруженные страницы не схлопываются. false — полный сброс.
+    func load(silent: Bool = false) async {
+        let quiet = silent && state == .loaded && !items.isEmpty
         loadGen += 1
         let myGen = loadGen
         if items.isEmpty { state = .loading }
         do {
             let res = try await API.shared.reviewsPage(status: statusFilter, page: 1, limit: Self.perPage)
             guard myGen == loadGen else { return }
-            items = res.items
-            page = 1
-            hasMore = res.hasMore
+            if quiet && items.count > Self.perPage {
+                let ids = Set(res.items.compactMap { $0.id })
+                let tail = items.filter { r in r.id.map { !ids.contains($0) } ?? false }  // без dropFirst: новый отзыв сдвигает старые
+                items = res.items + tail
+            } else {
+                items = res.items
+                page = 1
+                hasMore = res.hasMore
+            }
             state = .loaded
         } catch is CancellationError {
             if myGen == loadGen && state == .loading { state = .idle }   // отмена: спиннер не должен висеть
         } catch {
             guard myGen == loadGen else { return }
+            if quiet { return }
             state = .failed(error.localizedDescription)
         }
     }
@@ -71,7 +81,7 @@ final class ReviewsViewModel: ObservableObject {
         error = nil
         do {
             try await API.shared.replyToReview(id: review.reviewId, text: text)
-            await load()
+            await load()  // как раньше: ответ на отзыв из хвоста иначе не появился бы
             return true
         } catch {
             self.error = error.localizedDescription
@@ -120,7 +130,7 @@ struct ReviewsView: View {
             ReviewReplySheet(review: review, vm: vm)
                 .onAppear { vm.error = nil }   // ошибка прошлого ответа не висит в новом окне
         }
-        .task { await vm.load() }
+        .task { await vm.load(silent: true) }
     }
 
     private var chips: some View {

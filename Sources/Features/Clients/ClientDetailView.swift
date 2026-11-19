@@ -433,9 +433,15 @@ private struct BonusSheet: View {
     private var parsedAmount: Decimal? {
         let t = String(amountText.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) })
             .replacingOccurrences(of: ",", with: ".")
-        guard !t.isEmpty, t.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }),
-              t.filter({ $0 == "." }).count <= 1 else { return nil }
-        return Decimal(string: t)
+        // Не больше 2 знаков после запятой, как на сервере (round(…, 2)). Минус не принимаем:
+        // знак задаёт переключатель «Начислить / Списать».
+        guard !t.hasPrefix("-"), let a = Money.strict(t), a >= 0 else { return nil }
+        return a
+    }
+
+    /// Введено что-то, но это не сумма с двумя знаками (или ноль) — показываем ошибку поля.
+    private var amountInvalid: Bool {
+        !amountText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (parsedAmount ?? 0) == 0
     }
 
     var body: some View {
@@ -451,6 +457,10 @@ private struct BonusSheet: View {
                     TextField("Сумма, ₽", text: $amountText)
                         .keyboardType(.decimalPad)
                         .disabled(sending || unknown)
+                    if amountInvalid {
+                        Text("Сумма — число, не больше 2 знаков после запятой, не ноль")
+                            .font(.footnote).foregroundColor(Brand.red)
+                    }
                     TextField("Комментарий (необязательно)", text: $note)
                         .disabled(sending || unknown)
                 }

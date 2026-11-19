@@ -355,10 +355,18 @@ final class ProductEditViewModel: ObservableObject {
         if let t = dec(purchasePrice), Money.strict(t) == nil {
             error = "Закупочная цена — сумма, например 120 или 45,50"; return false
         }
-        for (raw, label) in [(priceOld, "Старая цена"), (weight, "Вес"), (calories, "Калории"),
-                             (proteins, "Белки"), (fats, "Жиры"), (carbs, "Углеводы")] {
-            if let t = dec(raw), Money.strict(t, maxFraction: 3) == nil {
-                error = "\(label) — число, например 1500 или 0,5"; return false
+        // КБЖУ на сервере — DECIMAL(8,2) с отсечкой 999 999: два знака и не больше 999 999.
+        for (raw, label, frac) in [(priceOld, "Старая цена", 3), (weight, "Вес", 3), (calories, "Калории", 2),
+                                   (proteins, "Белки", 2), (fats, "Жиры", 2), (carbs, "Углеводы", 2)] {
+            if let t = dec(raw) {
+                guard let v = Money.strict(t, maxFraction: frac) else {
+                    error = frac == 2 ? "\(label) — число не более чем с 2 знаками, например 12 или 0,5"
+                                      : "\(label) — число, например 1500 или 0,5"
+                    return false
+                }
+                if label != "Старая цена", v > 999_999 {
+                    error = "\(label) — не больше 999 999"; return false
+                }
             }
         }
         isSaving = true
