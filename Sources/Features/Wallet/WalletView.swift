@@ -66,7 +66,10 @@ final class WalletViewModel: ObservableObject {
     private var fromParam: String? { periodOn && !periodInvalid ? DateFmt.ymd(periodFrom) : nil }
     private var toParam: String? { periodOn && !periodInvalid ? DateFmt.ymd(periodTo) : nil }
 
-    func load() async {
+    /// keepPages: возврат на экран — догруженные страницы выписки не сбрасываем
+    /// (свежая первая страница сверху, хвост старый). Смена фильтра/периода и
+    /// пополнение зовут load() без него — выписка перечитывается с первой страницы.
+    func load(keepPages: Bool = false) async {
         if data == nil { state = .loading }
         loadGen += 1
         let myGen = loadGen
@@ -77,7 +80,15 @@ final class WalletViewModel: ObservableObject {
                                                     from: useFilter ? fromParam : nil,
                                                     to: useFilter ? toParam : nil)
             guard myGen == loadGen else { return }
-            data = fresh
+            var next = fresh
+            if keepPages, let old = data, old.knowsTxFilters, fresh.knowsTxFilters,
+               (old.transactions ?? []).count > (fresh.transactions ?? []).count {
+                let top = fresh.transactions ?? []
+                let ids = Set(top.map(\.id))
+                next.transactions = top + (old.transactions ?? []).filter { !ids.contains($0.id) }
+                next.txHasMore = old.txHasMore
+            }
+            data = next
             moreError = nil
             // Сайт откатили — фильтр сервер не применил: снимаем его, а не
             // показываем полную выписку как отфильтрованную.
@@ -344,7 +355,7 @@ struct WalletView: View {
             )) {
                 if let r = vm.requisites { RequisitesSheet(requisites: r) }
             }
-            .task { await vm.load() }
+            .task { await vm.load(keepPages: true) }
             // Вернулись из банковского приложения (СБП) или просто из фона —
             // баланс и статус пополнения проверяем сразу: раньше оставались
             // старые цифры, а «Ожидаем оплату» висело до следующего тика опроса
