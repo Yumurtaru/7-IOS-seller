@@ -429,9 +429,10 @@ final class DocumentEditViewModel: ObservableObject {
             qty: 1,
             // «По учёту» — учётный остаток склада из поиска (stock_qty). Раньше
             // стоял 0, и экран обещал расхождение «факт − 0», хотя сервер при
-            // проведении считает от реального остатка. Минус в документ не
-            // пускается сервером, поэтому не ниже нуля.
-            qtyPlan: type.isInventory ? max(0, hit.stockQty ?? 0) : nil,
+            // проведении считает от реального остатка. Учётный остаток бывает
+            // минусовым — сервер принимает отрицательный qty_plan как есть
+            // (паритет с Android), поэтому не обрезаем.
+            qtyPlan: type.isInventory ? (hit.stockQty ?? 0) : nil,
             // Приход: у товара в поиске — РОЗНИЧНАЯ цена, закупкой её не ставим (закупку
             // подставят сведения сервера или человек). Ингредиенту — price_per_unit, как раньше.
             price: isIncome && hitKind != "ingredient" ? 0 : (hit.anyPrice ?? 0),
@@ -780,7 +781,7 @@ struct DocumentEditView: View {
                                 decimalField("По учёту", value: Binding(
                                     get: { item.qtyPlan ?? 0 },
                                     set: { item.qtyPlan = $0 }
-                                ))
+                                ), allowNegative: true)   // учётный остаток бывает минусовым
                                 decimalField("Факт", value: $item.qty)
                             }
                         } else {
@@ -953,10 +954,10 @@ struct DocumentEditView: View {
 
     /// Поле числа с запятой: на русской клавиатуре десятичный разделитель —
     /// запятая, а Decimal(string:) понимает только точку.
-    private func decimalField(_ title: String, value: Binding<Decimal>) -> some View {
+    private func decimalField(_ title: String, value: Binding<Decimal>, allowNegative: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.caption2).foregroundColor(Brand.muted)
-            DecimalInputField(title: title, value: value)
+            DecimalInputField(title: title, value: value, allowNegative: allowNegative)
         }
     }
 }
@@ -1057,6 +1058,8 @@ struct IncomeLineExtras: View {
 struct DecimalInputField: View {
     let title: String
     @Binding var value: Decimal
+    /// «По учёту» в инвентаризации: книжный остаток может быть отрицательным.
+    var allowNegative: Bool = false
     @State private var text = ""
     @State private var shown: Decimal?
 
@@ -1073,7 +1076,7 @@ struct DecimalInputField: View {
                 // «факт 0», списывая весь остаток.
                 let v: Decimal
                 if t.trimmingCharacters(in: .whitespaces).isEmpty { v = 0 }
-                else if let p = Self.parse(t) { v = p }
+                else if let p = Self.parse(t, allowNegative: allowNegative) { v = p }
                 else { return }
                 shown = v
                 if v != value { value = v }
@@ -1085,12 +1088,12 @@ struct DecimalInputField: View {
             }
     }
 
-    static func parse(_ s: String) -> Decimal? {
+    static func parse(_ s: String, allowNegative: Bool = false) -> Decimal? {
         let t = s.replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "\u{00A0}", with: "")
             .replacingOccurrences(of: ",", with: ".")
-        guard !t.isEmpty, t != ".",
-              t.range(of: #"^\d*\.?\d*$"#, options: .regularExpression) != nil else { return nil }
+        guard !t.isEmpty, t != ".", t != "-",
+              t.range(of: allowNegative ? #"^-?\d*\.?\d*$"# : #"^\d*\.?\d*$"#, options: .regularExpression) != nil else { return nil }
         return Decimal(string: t)
     }
 

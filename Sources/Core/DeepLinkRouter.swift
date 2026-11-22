@@ -20,8 +20,37 @@ final class DeepLinkRouter: ObservableObject {
     /// А78 «Курьеры Yumurta»: push pool_call без заказа — id вызова для карточки
     /// в разделе (0 — расчёты с курьерами, event settlement). Забирает PoolView.
     @Published var openPoolCallId: Int?
+    /// Push product_hidden (товар скрыт модератором): открыть карточку товара. Забирает ProductsView.
+    @Published var openProductId: Int?
 
     private init() {}
+
+    /// Тап по push, пока не вошли (сессия истекла, вышли): запоминаем вместе с
+    /// получателем (data.user_id) и временем. После входа открываем, только если
+    /// вошёл тот же пользователь и прошло меньше суток (паритет с Android DeepLink.pending).
+    private struct PendingPush {
+        let info: [AnyHashable: Any]
+        let userId: Int?
+        let at: Date
+    }
+    private var pendingPush: PendingPush?
+    private static let pendingTTL: TimeInterval = 24 * 3600
+
+    private nonisolated static func pushUserId(_ userInfo: [AnyHashable: Any]) -> Int? {
+        let raw = userInfo["user_id"]
+        let uid = (raw as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? raw as? Int
+        guard let uid, uid > 0 else { return nil }
+        return uid
+    }
+
+    /// Вызывается после входа: отложенный тап обрабатывается только для того же пользователя.
+    func flushPending() {
+        guard let p = pendingPush else { return }
+        pendingPush = nil
+        guard Session.shared.isLoggedIn, Date().timeIntervalSince(p.at) < Self.pendingTTL else { return }
+        if let uid = p.userId, let me = Session.shared.user?.id, me > 0, me != uid { return }
+        handlePush(userInfo: p.info)
+    }
 
     /// Последний обработанный push и когда. На холодном старте один и тот же
     /// тап приходит дважды (launchOptions и didReceive): с shop_id это давало
@@ -33,6 +62,8 @@ final class DeepLinkRouter: ObservableObject {
     func reset() {
         requestedTab = nil; openOrderId = nil; openChatForOrderId = nil; openReturnId = nil; openSection = nil
         openPoolCallId = nil
+        openProductId = nil
+        pendingPush = nil   // выход или смена магазина: отложенный тап не оставляем
     }
 
     /// Push чужого аккаунта: сервер кладёт в data.user_id получателя (строкой).
@@ -65,7 +96,8 @@ final class DeepLinkRouter: ObservableObject {
         let hasShop = str("shop_id") != nil
         switch str("type") ?? "" {
         case "order_status", "order_changed", "booking_reminder", "return", "support",
-             "new_shop", "shop_reopened", "abandoned_cart", "bonus_expiring", "campaign":
+             "new_shop", "shop_reopened", "abandoned_cart", "bonus_expiring", "campaign",
+             "group_cart", "wallet_correction":
             return true
         case "order_chat", "reservation":
             return !hasShop
@@ -73,7 +105,8 @@ final class DeepLinkRouter: ObservableObject {
             // Без type: у продавца это kind=approval и screen=lodging_bookings — их не трогаем.
             guard str("kind") == nil else { return false }
             let screen = str("screen")
-            if screen == "trips" || screen == "wallet" { return true }
+            // screen "order" без type — статус записи/заказа покупателя (ServiceBooking.php).
+            if screen == "trips" || screen == "wallet" || screen == "order" { return true }
             if str("ad_id") != nil || str("product_id") != nil { return true }
             return str("order_id") != nil && !hasShop && screen == nil
         default:
@@ -83,9 +116,15 @@ final class DeepLinkRouter: ObservableObject {
 
     /// Обработка userInfo push-уведомления (данные из Push::toUser/fcmV1).
     func handlePush(userInfo: [AnyHashable: Any]) {
-        // Не вошли — переход не запоминаем: иначе после входа (в том числе
-        // в другой аккаунт) открывался заказ из старого уведомления.
-        guard Session.shared.isLoggedIn else { return }
+        // Не вошли — запоминаем с получателем (см. PendingPush): после входа откроем
+        // только тому же пользователю, чужой вход переход сбросит.
+        guard Session.shared.isLoggedIn else {
+            // Покупательский push (тот же телефон) не копим; остальной ждёт входа.
+            if !Self.isBuyerPush(userInfo) {
+                pendingPush = PendingPush(info: userInfo, userId: Self.pushUserId(userInfo), at: Date())
+            }
+            return
+        }
         // Чужой push (прежний аккаунт) — просто открытое приложение, без перехода.
         if isForeign(userInfo) { return }
         // Push покупателю (тот же аккаунт заказывает как клиент) — просто открываем приложение.
@@ -97,6 +136,8 @@ final class DeepLinkRouter: ObservableObject {
             ?? userInfo["return_id"] as? Int
         let shopId = (userInfo["shop_id"] as? String).flatMap(Int.init)
             ?? userInfo["shop_id"] as? Int
+        let productId = (userInfo["product_id"] as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            ?? userInfo["product_id"] as? Int
 
         // П-21.1: push без type — переход по ключу screen (бронь жилья).
         let screen = userInfo["screen"] as? String
@@ -113,7 +154,7 @@ final class DeepLinkRouter: ObservableObject {
         lastPushAt = Date()
 
         guard let sid = shopId else {
-            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId); return
+            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId); return
         }
         // Push другого магазина (ответ на заявку №17): сначала переключаем
         // магазин — иначе заказ открывался в чужом и был «не найден».
@@ -146,14 +187,14 @@ final class DeepLinkRouter: ObservableObject {
                 await s.switchShop(to: sid)
                 guard s.activeShopId == sid else { return }   // не переключилось — ошибку покажет bootError
             }
-            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId)
+            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId)
         }
     }
 
     /// Сначала «полезная нагрузка», вкладка — последней: подписчики видят её целиком.
     /// Неизвестный type (и push без перехода: approval, пустой data) — просто
     /// открытое приложение.
-    private func route(type: String?, orderId: Int?, returnId: Int?, screen: String? = nil, callId: Int? = nil) {
+    private func route(type: String?, orderId: Int?, returnId: Int?, screen: String? = nil, callId: Int? = nil, productId: Int? = nil) {
         switch type {
         // А58/П-21.1: «курьер не смог доставить» (order_returned), отмена заказа
         // и сбой передачи на кассу — тоже про конкретный заказ: открываем его.
@@ -211,6 +252,37 @@ final class DeepLinkRouter: ObservableObject {
         case "new_review":
             openSection = "reviews"
             requestedTab = "more"
+        // Не удался автоплатёж подписки — вкладка «Кошелёк» (нет права finance — вкладки нет, MainTabView гасит переход).
+        case "subscription_failed":
+            requestedTab = "wallet"
+        // Товар скрыт модератором — карточка товара (у услуг и жилья карточки товара нет — только вкладка).
+        case "product_hidden":
+            if Session.shared.shopType != "service" && Session.shared.shopType != "lodging",
+               let p = productId, p > 0 { openProductId = p }
+            requestedTab = "products"
+        // Отзыв на стол/заведение — «Ещё» → «Отзывы».
+        case "table_review":
+            openSection = "reviews"
+            requestedTab = "more"
+        // Заказы, не переданные на кассу (pos_dropped): отдельного экрана интеграции в
+        // приложении нет — ведём во вкладку заказов, где видны такие заказы.
+        case "pos_dropped":
+            requestedTab = "orders"
+        // Публикация организации / документы — «Настройки магазина».
+        case "shop_published", "shop_publish_returned", "org_document":
+            openSection = "shop_settings"
+            requestedTab = "more"
+        // Автозаказ поставщику — «Закупки».
+        case "purchase_autoorder":
+            openSection = "purchases"
+            requestedTab = "more"
+        // Сдача наличных курьером не принята — «Курьеры Yumurta» → расчёты (call_id 0).
+        case "handover_rejected":
+            if Session.shared.can("orders") {
+                openPoolCallId = 0
+                openSection = "pool"
+                requestedTab = "more"
+            }
         case nil:
             // П-21.1: screen "lodging_bookings" + booking_id — вкладка «Брони»
             // (у жилья это вкладка заказов). У другого типа организации такой

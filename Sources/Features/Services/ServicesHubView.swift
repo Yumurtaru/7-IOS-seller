@@ -319,6 +319,9 @@ struct ServiceEditSheet: View {
     @State private var sortOrder = 0
     @State private var didInit = false
 
+    /// Право «Менять цены» (products.price): без него сервер не даёт ни задать, ни изменить цену.
+    private var canPrice: Bool { Session.shared.can("products.price") }
+
     /// Длительность или буфер существующей услуги изменены.
     private var gridChanged: Bool {
         guard let s = service else { return false }
@@ -328,10 +331,16 @@ struct ServiceEditSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Услуга") {
+                Section {
                     TextField("Название", text: $name)
                     TextField("Описание", text: $descriptionText, axis: .vertical).lineLimit(2...5)
                     TextField("Цена, ₽", text: $price).keyboardType(.decimalPad)
+                        .disabled(!canPrice)
+                } footer: {
+                    // Сервер (seller_services.php) без права «Цены» отвечает 403.
+                    if !canPrice {
+                        Text("Цену меняет сотрудник с правом «Менять цены»")
+                    }
                 }
                 Section {
                     // Паритет с Android: сервер требует только ≥ 5 мин (seller_services.php,
@@ -421,6 +430,8 @@ struct ServiceEditSheet: View {
             .onAppear {
                 guard !didInit else { return }
                 didInit = true
+                // Новая услуга без права на цену: цена обязательна для «Сохранить», ставим 0.
+                if service == nil && !canPrice { price = "0" }
                 if let s = service {
                     name = s.name ?? ""
                     descriptionText = s.description ?? ""

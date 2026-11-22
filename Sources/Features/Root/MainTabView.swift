@@ -124,6 +124,8 @@ struct MainTabView: View {
                         router.openOrderId = nil
                         if isLodging { router.openChatForOrderId = nil }
                     }
+                    // Карточку товара открывает только ProductsView (не услуги и не жильё).
+                    if t == "products" && (isService || isLodging) { router.openProductId = nil }
                 } else {
                     // Вкладки нет — гасим и «полезную нагрузку» перехода. Иначе
                     // id заказа из push оставался в роутере навсегда и всплывал
@@ -133,6 +135,7 @@ struct MainTabView: View {
                     router.openOrderId = nil
                     router.openChatForOrderId = nil
                     router.openReturnId = nil
+                    router.openProductId = nil
                 }
                 router.requestedTab = nil
             }

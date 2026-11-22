@@ -79,6 +79,12 @@ struct MoreView: View {
                 } else if pushSection == "pool" {
                     // А78: push pool_call без заказа (вызов вручную, расчёты).
                     PoolView()
+                } else if pushSection == "shop_settings" {
+                    // shop_published / shop_publish_returned / org_document.
+                    ShopSettingsView()
+                } else if pushSection == "purchases" {
+                    // purchase_autoorder.
+                    PurchaseOrdersView()
                 }
             }
             // А78: пункт «Курьеры Yumurta» — после ответа сервера, для каждой организации.
@@ -167,6 +173,9 @@ struct MoreView: View {
         case "lodging_long": return session.shopType == "lodging" && session.can("orders")
         // А78: «Курьеры Yumurta» — право «Заказы», как у пункта меню.
         case "pool": return session.can("orders")
+        // Как у пунктов меню «Настройки магазина» и «Закупки».
+        case "shop_settings": return session.can("settings")
+        case "purchases": return hasGoods && session.can("suppliers")
         default: return false
         }
     }

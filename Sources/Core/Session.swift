@@ -118,6 +118,7 @@ final class Session: ObservableObject {
         guard !isLoggedIn, Keychain.get(.accessToken) != nil else { return }
         loadPersisted()
         isLoggedIn = true
+        DeepLinkRouter.shared.flushPending()
     }
 
     /// Профиль, права и тип организации прошлого запуска (из UserDefaults).
@@ -188,6 +189,7 @@ final class Session: ObservableObject {
         default: break
         }
         isLoggedIn = true
+        DeepLinkRouter.shared.flushPending()   // тап по push до входа — только тому же пользователю
         Task { await bootstrap() }
         let pendingUnregister = pushUnregister
         pushUnregister = nil

@@ -80,6 +80,9 @@ final class ProductEditViewModel: ObservableObject {
     /// Привязка/отвязка группы добавок в пути (защита от двойного нажатия) и сообщение об успехе.
     @Published var modBusy = false
     @Published var modNotice: String?
+    /// Список добавок товара не загрузился (сеть/сервер): пустым его считать нельзя — иначе
+    /// лист «Добавить готовую группу» предложит уже привязанные группы.
+    @Published var modifiersFailed = false
     @Published var isSaving = false
     @Published var isUploading = false
     @Published var aiInfo: String?
@@ -241,9 +244,20 @@ final class ProductEditViewModel: ObservableObject {
             tierRows = Wholesale.rows(from: p.priceTiers)
             tiersTouched = false
             tiersError = nil
-            let mods = (try? await API.shared.productModifiers(productId: id)) ?? []
+            var mods: [ModifierGroup] = []
+            var modsFailed = false
+            do {
+                mods = try await API.shared.productModifiers(productId: id)
+            } catch is CancellationError {
+                // Прервали — не считаем загруженным: .task загрузит карточку заново.
+                if gen == loadGen { state = .idle }
+                return
+            } catch {
+                modsFailed = true
+            }
             guard gen == loadGen else { return }
             modifierGroups = mods
+            modifiersFailed = modsFailed
             state = .loaded
             loadedOnce = true
         } catch is CancellationError {
@@ -1140,7 +1154,14 @@ struct ProductEditView: View {
                     .padding(.vertical, 2)
                 }
             }
-            ProductModifierAttachButton(vm: vm)
+            if vm.modifiersFailed {
+                Text("Модификаторы не загрузились").font(.caption).foregroundColor(Brand.red)
+                Button("Повторить") { Task { await vm.retryModifiers() } }
+                    .font(.caption)
+                    .disabled(vm.modBusy)
+            } else {
+                ProductModifierAttachButton(vm: vm)
+            }
             if let note = vm.modNotice {
                 Text(note).font(.caption).foregroundColor(Brand.green)
             }

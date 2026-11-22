@@ -334,6 +334,7 @@ final class ProductsViewModel: ObservableObject {
 
 struct ProductsView: View {
     @EnvironmentObject var session: Session
+    @EnvironmentObject var router: DeepLinkRouter
     @StateObject private var vm = ProductsViewModel()
     @State private var quickPriceTarget: ProductSummary?
     @State private var showCreate = false
@@ -498,12 +499,25 @@ struct ProductsView: View {
                     vm.search = result.value
                 }
             }
+            // Push product_hidden: открыть карточку товара (значение, выставленное до
+            // появления экрана, onReceive тоже получает).
+            .onReceive(router.$openProductId.receive(on: DispatchQueue.main)) { id in
+                guard let id, id > 0 else { return }
+                router.openProductId = nil
+                openProductById(id)
+            }
             .task {
                 await vm.loadCategories()
                 // Возврат с карточки снова запускает .task — догруженные страницы не теряем.
                 await vm.reload(keepPages: true)
             }
         }
+    }
+
+    /// Карточка товара по id (push): заглушка строки — карточка сама грузит товар по productId.
+    private func openProductById(_ id: Int) {
+        guard let stub = try? JSONDecoder().decode(ProductSummary.self, from: Data("{\"id\":\(id)}".utf8)) else { return }
+        openProduct(stub)
     }
 
     /// Карточка товара. Повторный тап по вкладке снимает её со стека без вызова

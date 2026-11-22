@@ -377,7 +377,10 @@ enum BackgroundSave {
 
 // ── Клиент ───────────────────────────────────────────────────────────────────
 final class API {
-    static let shared = API()
+    static let shared: API = {
+        _ = NetworkMonitor.shared   // старт слежения за сетью при запуске
+        return API()
+    }()
     static let base = "https://yumurta.ru"
 
     /// Вызывается при окончательном 401 (refresh не помог) — Session разлогинивает.
@@ -500,7 +503,7 @@ final class API {
         for attempt in 0..<attempts {
             do {
                 return try await getWithMetaOnce(path, query: query, as: type)
-            } catch let e as APIError where (e.isRetryable || (e.isTimeout && attempt == 0)) && attempt < attempts - 1 {
+            } catch let e as APIError where (e.isRetryable || (e.isTimeout && attempt == 0)) && attempt < attempts - 1 && !NetworkMonitor.shared.isOffline {
                 lastError = e
                 let delay = pow(2.0, Double(attempt)) * 0.5 + Double.random(in: 0...0.3)
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
@@ -556,7 +559,7 @@ final class API {
         for attempt in 0...extra {
             do {
                 return try await perform(req, as: type, detailed: true, statusOnBareError: true)
-            } catch let e as APIError where (e.isRetryable || (e.isTimeout && attempt == 0)) && attempt < extra {
+            } catch let e as APIError where (e.isRetryable || (e.isTimeout && attempt == 0)) && attempt < extra && !NetworkMonitor.shared.isOffline {
                 lastError = e
                 let delay = pow(2.0, Double(attempt)) * 0.5 + Double.random(in: 0...0.3)
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
@@ -613,12 +616,14 @@ final class API {
         var bgToken: BackgroundSaveToken?
         if (req.httpMethod ?? "GET") != "GET" { bgToken = await BackgroundSave.begin() }
         defer { if let t = bgToken { BackgroundSave.end(t) } }
+        // Без сети GET не ждёт связь до минуты — сразу «нет соединения».
+        if (req.httpMethod ?? "GET") == "GET" && NetworkMonitor.shared.isOffline { throw APIError.network }
         let data: Data; let resp: URLResponse
         do {
             (data, resp) = try await (long ? longSession : session).data(for: req)
         } catch let urlError as URLError {
             if urlError.code == .cancelled { throw CancellationError() }
-            throw urlError.code == .timedOut ? APIError.timeout : APIError.network
+            throw urlError.code == .timedOut && !NetworkMonitor.shared.isOffline ? APIError.timeout : APIError.network
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -1010,7 +1015,7 @@ final class API {
             (data, resp) = try await session.data(for: req)
         } catch let urlError as URLError {
             if urlError.code == .cancelled { throw CancellationError() }
-            throw urlError.code == .timedOut ? APIError.timeout : APIError.network
+            throw urlError.code == .timedOut && !NetworkMonitor.shared.isOffline ? APIError.timeout : APIError.network
         } catch {
             throw APIError.network
         }
@@ -1078,7 +1083,7 @@ final class API {
             (tmp, resp) = try await downloadSession.download(for: req)
         } catch let urlError as URLError {
             if urlError.code == .cancelled { throw CancellationError() }
-            throw urlError.code == .timedOut ? APIError.timeout : APIError.network
+            throw urlError.code == .timedOut && !NetworkMonitor.shared.isOffline ? APIError.timeout : APIError.network
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -1181,7 +1186,7 @@ final class API {
         for attempt in 0..<attempts {
             do {
                 return try await perform(req, as: type)
-            } catch let e as APIError where (e.isRetryable || (e.isTimeout && attempt == 0)) && attempt < attempts - 1 {
+            } catch let e as APIError where (e.isRetryable || (e.isTimeout && attempt == 0)) && attempt < attempts - 1 && !NetworkMonitor.shared.isOffline {
                 lastError = e
                 // Экспоненциальный бэкофф с джиттером: 0.5s, 1.5s… — только для GET.
                 let delay = pow(2.0, Double(attempt)) * 0.5 + Double.random(in: 0...0.3)
@@ -1204,6 +1209,8 @@ final class API {
         var bgToken: BackgroundSaveToken?
         if (req.httpMethod ?? "GET") != "GET" { bgToken = await BackgroundSave.begin() }
         defer { if let t = bgToken { BackgroundSave.end(t) } }
+        // Без сети GET не ждёт связь до минуты — сразу «нет соединения».
+        if (req.httpMethod ?? "GET") == "GET" && NetworkMonitor.shared.isOffline { throw APIError.network }
         let data: Data; let resp: URLResponse
         do {
             if let file = fromFile {
@@ -1214,7 +1221,7 @@ final class API {
             }
         } catch let urlError as URLError {
             if urlError.code == .cancelled { throw CancellationError() }   // отмена (дебаунс) — не повторяем
-            throw urlError.code == .timedOut ? APIError.timeout : APIError.network
+            throw urlError.code == .timedOut && !NetworkMonitor.shared.isOffline ? APIError.timeout : APIError.network
         } catch is CancellationError {
             throw CancellationError()
         } catch {

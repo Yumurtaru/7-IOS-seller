@@ -192,18 +192,23 @@ struct ReservationsView: View {
                             // строке — касание рядом с «Подтвердить» звонило гостю.
                             .buttonStyle(.borderless)
                         }
-                        if r.status == "new" || r.status == "pending" || r.status == "confirmed" {
+                        // Права как на сервере (tables.php): статусы — orders.status,
+                        // отказ/отмена/«не пришли» — orders.cancel. Без права кнопка вела к 403.
+                        let canStatus = Session.shared.can("orders.status")
+                        let canCancel = Session.shared.can("orders.cancel")
+                        if (r.status == "new" || r.status == "pending" || r.status == "confirmed")
+                            && (canStatus || canCancel) {
                             HStack(spacing: 8) {
                                 if r.status != "confirmed" {
-                                    actionButton("Подтвердить", .green, r, "confirmed")
+                                    if canStatus { actionButton("Подтвердить", .green, r, "confirmed") }
                                 }
                                 if r.status == "confirmed" {
-                                    actionButton("Гости пришли", .green, r, "seated")
+                                    if canStatus { actionButton("Гости пришли", .green, r, "seated") }
                                     // Подтверждённую бронь сервер не даёт «отклонить»
                                     // (tables.php: confirmed → seated|cancelled|no_show,
                                     // иначе 409) — только отменить.
-                                    rejectButton("Отменить", r)
-                                } else {
+                                    if canCancel { rejectButton("Отменить", r) }
+                                } else if canCancel {
                                     rejectButton("Отклонить", r)
                                 }
                             }

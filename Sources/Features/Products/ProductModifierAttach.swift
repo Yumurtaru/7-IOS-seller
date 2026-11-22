@@ -13,8 +13,15 @@ import SwiftUI
 extension ProductEditViewModel {
     /// false - перечитать не удалось (список на экране мог устареть).
     private func reloadProductModifiers(_ id: Int) async -> Bool {
-        if let fresh = try? await API.shared.productModifiers(productId: id) { modifierGroups = fresh; return true }
+        if let fresh = try? await API.shared.productModifiers(productId: id) { modifierGroups = fresh; modifiersFailed = false; return true }
         return false
+    }
+
+    /// «Повторить» после неудачной загрузки списка добавок товара.
+    func retryModifiers() async {
+        guard let id = productId, !modBusy else { return }
+        modBusy = true; defer { modBusy = false }
+        _ = await reloadProductModifiers(id)
     }
 
     func attachModifierGroup(_ g: ModifierGroup) async -> Bool {
