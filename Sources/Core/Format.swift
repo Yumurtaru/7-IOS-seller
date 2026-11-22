@@ -6,18 +6,37 @@ enum Money {
     private static let formatter: NumberFormatter = {
         let f = NumberFormatter()
         f.numberStyle = .decimal
-        f.groupingSeparator = "\u{202F}"   // узкий неразрывный пробел
+        f.groupingSeparator = "\u{00A0}"   // неразрывный пробел: сумма не рвётся на две строки
         f.decimalSeparator = ","
         f.minimumFractionDigits = 0
+        f.maximumFractionDigits = 0
+        f.locale = Locale(identifier: "ru_RU")
+        return f
+    }()
+    /// С копейками — всегда две цифры («12,50»).
+    private static let fracFormatter: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.groupingSeparator = "\u{00A0}"
+        f.decimalSeparator = ","
+        f.minimumFractionDigits = 2
         f.maximumFractionDigits = 2
         f.locale = Locale(identifier: "ru_RU")
         return f
     }()
 
+    /// «1 250 ₽» (целые без копеек), «12,50 ₽» (копейки — две цифры), «−250 ₽» (минус U+2212).
     static func rub(_ v: Decimal?) -> String {
-        let value = v ?? 0
-        let s = formatter.string(from: value as NSDecimalNumber) ?? "0"
-        return s + " ₽"
+        var src = v ?? 0
+        var cents = Decimal()
+        NSDecimalRound(&cents, &src, 2, .plain)
+        let neg = cents < 0
+        var mag = neg ? -cents : cents
+        var whole = Decimal()
+        NSDecimalRound(&whole, &mag, 0, .down)
+        let f = (whole == mag) ? formatter : fracFormatter
+        let s = f.string(from: mag as NSDecimalNumber) ?? "0"
+        return (neg ? "\u{2212}" : "") + s + "\u{00A0}₽"
     }
 
     /// Сумма со знаком для истории кошелька: +1 000 ₽ / −250 ₽.

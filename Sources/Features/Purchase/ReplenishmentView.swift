@@ -437,7 +437,7 @@ struct ReplenishmentView: View {
                 InfoRow(label: "Бюджет закупок", value: Money.rub(b))
             }
             if (plan.staleLines ?? 0) > 0 {
-                Text("Для \(plan.staleLines ?? 0) строк данные устарели — нажмите «Пересчитать».")
+                Text("Для \(plan.staleLines ?? 0) \(RuPlural.word(plan.staleLines ?? 0, "строки", "строк", "строк")) данные устарели — нажмите «Пересчитать».")
                     .font(.caption).foregroundColor(Brand.amber)
             }
             if ReplLogic.isPartial(plan) {

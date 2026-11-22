@@ -18,16 +18,18 @@ import UIKit
 /// Интерфейс тот же, что у AsyncImage(url:content:): замена — одно слово.
 struct CachedAsyncImage<Content: View>: View {
     private let url: URL?
+    private let maxPixel: CGFloat
     private let content: (AsyncImagePhase) -> Content
 
     @State private var phase: AsyncImagePhase
     @State private var shownURL: URL?
 
-    init(url: URL?, @ViewBuilder content: @escaping (AsyncImagePhase) -> Content) {
+    init(url: URL?, maxPixel: CGFloat = 1024, @ViewBuilder content: @escaping (AsyncImagePhase) -> Content) {
         self.url = url
+        self.maxPixel = maxPixel
         self.content = content
         // Уже в памяти — показываем сразу, без мигания заглушкой при прокрутке.
-        if let url, let img = ImagePipeline.memoryImage(for: url) {
+        if let url, let img = ImagePipeline.memoryImage(for: url, maxPixel: maxPixel) {
             _phase = State(initialValue: .success(Image(uiImage: img)))
             _shownURL = State(initialValue: url)
         } else {
@@ -43,7 +45,7 @@ struct CachedAsyncImage<Content: View>: View {
             content(phase)
             Color.clear
                 .frame(width: 0, height: 0)
-                .task(id: url) { await load() }
+                .task(id: ImageLoadKey(url: url, maxPixel: maxPixel)) { await load() }
         }
     }
 
@@ -55,7 +57,7 @@ struct CachedAsyncImage<Content: View>: View {
             return
         }
         if shownURL == url, case .success = phase { return }
-        if let img = ImagePipeline.memoryImage(for: url) {
+        if let img = ImagePipeline.memoryImage(for: url, maxPixel: maxPixel) {
             phase = .success(Image(uiImage: img))
             shownURL = url
             return
@@ -66,7 +68,7 @@ struct CachedAsyncImage<Content: View>: View {
             shownURL = nil
         }
         do {
-            let img = try await ImagePipeline.load(url)
+            let img = try await ImagePipeline.load(url, maxPixel: maxPixel)
             if Task.isCancelled { return }
             phase = .success(Image(uiImage: img))
             shownURL = url
@@ -78,10 +80,16 @@ struct CachedAsyncImage<Content: View>: View {
     }
 }
 
+/// Ключ загрузки картинки: адрес и предельный размер.
+private struct ImageLoadKey: Hashable {
+    let url: URL?
+    let maxPixel: CGFloat
+}
+
 /// Сессия, кэши и раскодирование картинок — общие для всего приложения.
 enum ImagePipeline {
-    private static let memory: NSCache<NSURL, UIImage> = {
-        let c = NSCache<NSURL, UIImage>()
+    private static let memory: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
         c.countLimit = 400
         c.totalCostLimit = 96 * 1024 * 1024   // байты раскодированных картинок
         return c
@@ -102,12 +110,17 @@ enum ImagePipeline {
         return URLSession(configuration: cfg)
     }()
 
-    static func memoryImage(for url: URL) -> UIImage? {
-        memory.object(forKey: url as NSURL)
+    /// Ключ кэша памяти: адрес + предельный размер (одно фото в списке и в крупном виде - разные записи).
+    private static func cacheKey(_ url: URL, _ maxPixel: CGFloat) -> NSString {
+        "\(url.absoluteString)|\(Int(maxPixel))" as NSString
     }
 
-    static func load(_ url: URL) async throws -> UIImage {
-        if let img = memoryImage(for: url) { return img }
+    static func memoryImage(for url: URL, maxPixel: CGFloat = 1024) -> UIImage? {
+        memory.object(forKey: cacheKey(url, maxPixel))
+    }
+
+    static func load(_ url: URL, maxPixel: CGFloat = 1024) async throws -> UIImage {
+        if let img = memoryImage(for: url, maxPixel: maxPixel) { return img }
         let (data, response) = try await session.data(from: url)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw URLError(.badServerResponse)
@@ -120,15 +133,15 @@ enum ImagePipeline {
         let pxW = raw.size.width * raw.scale, pxH = raw.size.height * raw.scale
         let longest = max(pxW, pxH)
         var prepared: UIImage?
-        if longest > 1024 {
-            let k = 1024 / longest
+        if longest > maxPixel, longest > 0 {
+            let k = maxPixel / longest
             prepared = await raw.byPreparingThumbnail(ofSize: CGSize(width: (pxW * k).rounded(),
                                                                      height: (pxH * k).rounded()))
         }
         if prepared == nil { prepared = await raw.byPreparingForDisplay() }
         let img = prepared ?? raw
         let cost = Int(img.size.width * img.scale * img.size.height * img.scale * 4)
-        memory.setObject(img, forKey: url as NSURL, cost: cost)
+        memory.setObject(img, forKey: cacheKey(url, maxPixel), cost: cost)
         return img
     }
 }

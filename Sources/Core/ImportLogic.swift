@@ -138,7 +138,7 @@ enum ImpLogic {
     }
 
     static func hideText(hide: Int, catalog: Int, pct: Int) -> String {
-        "Будет скрыто \(hide) из \(catalog) товаров (\(pct)%)"
+        "Будет скрыто \(hide) из \(catalog) \(plural(catalog, "товара", "товаров", "товаров")) (\(pct)%)"
     }
 
     // ── Статусы, фазы ────────────────────────────────────────────────────

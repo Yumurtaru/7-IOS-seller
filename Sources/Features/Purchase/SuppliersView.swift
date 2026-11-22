@@ -416,6 +416,7 @@ struct SupplierDetailView: View {
             if vm.prices.isEmpty {
                 Text("Позиции прайса не заведены").font(.caption).foregroundColor(Brand.muted)
             } else {
+                LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(vm.prices) { p in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -440,6 +441,7 @@ struct SupplierDetailView: View {
                         .disabled(vm.deletingPriceIds.contains(p.id))
                     }
                     .padding(.vertical, 3)
+                }
                 }
             }
             Button {

@@ -121,6 +121,7 @@ struct OrderChatView: View {
     @StateObject private var vm: OrderChatViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @State private var nearBottom = true
 
     init(orderId: Int) {
         _vm = StateObject(wrappedValue: OrderChatViewModel(orderId: orderId))
@@ -132,15 +133,18 @@ struct OrderChatView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 8) {
-                            ForEach(vm.messages) { msg in
+                            ForEach(Array(vm.messages.enumerated()), id: \.element.id) { idx, msg in
                                 bubble(msg)
                                     .id(msg.messageId)
+                                    .onAppear { if idx >= vm.messages.count - 2 { nearBottom = true } }
+                                    .onDisappear { if idx >= vm.messages.count - 2 { nearBottom = false } }
                             }
                         }
                         .padding(12)
                     }
                     .onChange(of: vm.messages.count) { _ in
-                        if let last = vm.messages.last {
+                        // Только если человек и так внизу или пишет сам (паритет с Android).
+                        if let last = vm.messages.last, nearBottom || last.mine == true {
                             withAnimation { proxy.scrollTo(last.messageId, anchor: .bottom) }
                         }
                     }

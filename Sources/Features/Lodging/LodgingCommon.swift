@@ -123,7 +123,7 @@ enum LodgingFormat {
                      "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"]
         let c = gregorian.dateComponents([.year, .month], from: date)
         let m = max(1, min(12, c.month ?? 1))
-        return "\(names[m - 1]) \(c.year ?? 2026)"
+        return "\(names[m - 1].capitalized(with: Locale(identifier: "ru_RU"))) \(c.year ?? 2026)"
     }
 
     static func rooms(_ n: Int?) -> String {

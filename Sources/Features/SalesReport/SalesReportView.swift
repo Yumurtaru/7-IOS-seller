@@ -181,7 +181,8 @@ struct SalesReportView: View {
         let p = d.period
         var line = joinedNonEmpty([p?.label, "\(DateFmt.day(p?.from)) — \(DateFmt.day(p?.to))"], separator: " · ")
         if let days = p?.days {
-            line += ". Сравнение — с предыдущими \(days) дн." + (d.compare?.sameTime == true ? " до того же часа" : "")
+            let prev = days == 1 ? "предыдущим днём" : "предыдущими \(days) дн."
+            line += ". Сравнение — с \(prev)" + (d.compare?.sameTime == true ? " до того же часа" : "")
         }
         return HStack(spacing: 8) {
             Text(line)

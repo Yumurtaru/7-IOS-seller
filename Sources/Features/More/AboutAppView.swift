@@ -29,7 +29,7 @@ struct AboutAppView: View {
                     Text("Yumurta")
                         .font(.system(size: 30, weight: .heavy, design: .rounded))
                         .foregroundColor(Brand.accent)
-                    Text("Бизнес — кабинет продавца, кафе, услуг и жилья")
+                    Text("Yumurta Seller — кабинет продавца, кафе, услуг и жилья")
                         .font(.footnote)
                         .foregroundColor(Brand.muted)
                         .multilineTextAlignment(.center)

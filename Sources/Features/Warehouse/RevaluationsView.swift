@@ -557,8 +557,8 @@ struct RevaluationEditView: View {
     private var confirmMessage: String {
         switch confirm {
         case .apply:
-            var t = "Изменятся цены \(vm.changedCount) товаров — на сайте, в приложениях и на кассе."
-            if vm.belowCostCount > 0 { t += "\n\nВнимание: у \(vm.belowCostCount) товаров новая цена ниже закупочной." }
+            var t = "Изменятся цены \(vm.changedCount) \(RuPlural.word(vm.changedCount, "товара", "товаров", "товаров")) — на сайте, в приложениях и на кассе."
+            if vm.belowCostCount > 0 { t += "\n\nВнимание: у \(vm.belowCostCount) \(RuPlural.word(vm.belowCostCount, "товара", "товаров", "товаров")) новая цена ниже закупочной." }
             return t
         case .cancel: return "Вернуть прежние цены? Товары, цену которых уже поменяли после переоценки, останутся с новой ценой."
         case .delete: return "Цены товаров не изменятся."

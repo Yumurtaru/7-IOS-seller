@@ -99,7 +99,7 @@ struct LoginView: View {
                     Text("Yumurta")
                         .font(.system(size: 40, weight: .heavy, design: .rounded))
                         .foregroundColor(Brand.accent)
-                    Text("Бизнес")
+                    Text("Seller")
                         .font(.title3.weight(.semibold))
                         .foregroundColor(Brand.text)
                     Text("Кабинет продавца, кафе, услуг и жилья")

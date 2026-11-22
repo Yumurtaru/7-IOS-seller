@@ -96,6 +96,7 @@ struct ExpiryView: View {
         let items = vm.report?.items ?? []
         if !items.isEmpty {
             SectionCard(title: "Партии") {
+                LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(items) { b in
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
@@ -116,6 +117,7 @@ struct ExpiryView: View {
                     }
                     .padding(.vertical, 4)
                     if b.id != items.last?.id { Divider().overlay(Brand.border) }
+                }
                 }
             }
         }

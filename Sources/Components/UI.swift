@@ -148,7 +148,7 @@ struct RemoteImage: View {
             if let url = API.imageURL(path) {
                 // Своя сессия на 16 соединений и кэш: AsyncImage (URLSession.shared,
                 // 6 соединений без HTTP/2) ставил фото списков в очередь.
-                CachedAsyncImage(url: url) { phase in
+                CachedAsyncImage(url: url, maxPixel: CGFloat(max(Int(size * 3), 200))) { phase in
                     switch phase {
                     case .success(let image):
                         if fit {

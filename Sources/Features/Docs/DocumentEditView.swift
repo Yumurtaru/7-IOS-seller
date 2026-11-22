@@ -256,7 +256,7 @@ final class DocumentEditViewModel: ObservableObject {
                 n += 1
             }
         }
-        note = "Наценка \(ReceiptMath.oneDecimal(m))% применена к \(n) товарам"
+        note = "Наценка \(ReceiptMath.oneDecimal(m))% применена к \(n) \(RuPlural.word(n, "товару", "товарам", "товарам"))"
     }
 
     /// «По категориям» — розница снова по наценке категорий.
@@ -332,7 +332,7 @@ final class DocumentEditViewModel: ObservableObject {
             lines.append("В рознице \(Money.rub(t.rSum)) · наценка \(t.markup.map { ReceiptMath.pct($0) } ?? "—")")
         }
         let jumps = items.filter { ReceiptMath.isJump($0.price, last: info($0)?.last) }.count
-        if jumps > 0 { lines.append("Закупочная цена резко изменилась у \(jumps) позиций — проверьте накладную.") }
+        if jumps > 0 { lines.append("Закупочная цена резко изменилась у \(jumps) \(RuPlural.word(jumps, "позиции", "позиций", "позиций")) — проверьте накладную.") }
         let loss = items.filter { isLoss($0) }.map { $0.name }
         if !loss.isEmpty {
             lines.append("Розница ниже закупки: " + loss.prefix(5).joined(separator: ", ") + (loss.count > 5 ? "…" : ""))
