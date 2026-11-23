@@ -434,6 +434,10 @@ struct PoolCallCard: View {
             } else {
                 InfoRow(label: "Оплата", value: "Клиент уже оплатил")
             }
+            if let t = PoolFmt.tipLine(paymentMode: call.paymentMode, collectAmount: call.collectAmount,
+                                       collectTotal: call.collectTotal, tip: call.tip) {
+                Text(t).font(.caption).foregroundColor(Brand.muted)
+            }
             if call.paidMethod == "cash" {
                 Text("Курьер взял наличными — сдаст в заведение").font(.caption).foregroundColor(Brand.muted)
             }
@@ -879,7 +883,10 @@ struct PoolCallSheet: View {
         } footer: {
             if mode == "collect" {
                 Text("Наличными — курьер привезёт деньги в заведение; или клиент оплатит по вашему QR СБП"
-                     + (q.qrSet == true ? "." : " (загрузите QR в разделе «Курьеры Yumurta»)."))
+                     + (q.qrSet == true ? "." : " (загрузите QR в разделе «Курьеры Yumurta»).")
+                     + tipFooter(q, mode: mode))
+            } else if let t = tipLineText(q, mode: mode) {
+                Text(t)
             }
         }
         pickupSection
@@ -968,6 +975,16 @@ struct PoolCallSheet: View {
         if let e = fieldErrors[key], !e.isEmpty {
             Text(e).font(.footnote).foregroundColor(Brand.red)
         }
+    }
+
+    private func tipLineText(_ q: PoolQuote, mode: String) -> String? {
+        PoolFmt.tipLine(paymentMode: mode, collectAmount: q.defaults?.collectAmount,
+                        collectTotal: q.defaults?.collectTotal, tip: q.defaults?.tip)
+    }
+
+    private func tipFooter(_ q: PoolQuote, mode: String) -> String {
+        guard let t = tipLineText(q, mode: mode) else { return "" }
+        return "\n" + t
     }
 
     private func feeFooter(_ q: PoolQuote) -> String {

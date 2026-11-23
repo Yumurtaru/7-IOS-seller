@@ -96,6 +96,9 @@ struct PoolCall: Decodable, Identifiable, Hashable {
     @LenientDecimal var goodsAmount: Decimal?
     @LenientString var paymentMode: String?      // prepaid | collect
     @LenientDecimal var collectAmount: Decimal?
+    /// П-89: чаевые курьеру и «взять с клиента всего»; старый сервер — nil.
+    @LenientDecimal var tip: Decimal?
+    @LenientDecimal var collectTotal: Decimal?
     @LenientDecimal var fee: Decimal?
     @LenientString var feePayer: String?         // client | shop
     @LenientDouble var distanceKm: Double?
@@ -153,6 +156,8 @@ struct PoolCall: Decodable, Identifiable, Hashable {
         case goodsAmount = "goods_amount"
         case paymentMode = "payment_mode"
         case collectAmount = "collect_amount"
+        case tip
+        case collectTotal = "collect_total"
         case feePayer = "fee_payer"
         case distanceKm = "distance_km"
         case createdAt = "created_at"
@@ -197,6 +202,8 @@ struct PoolCall: Decodable, Identifiable, Hashable {
         _goodsAmount = try c.decode(LenientDecimal.self, forKey: .goodsAmount)
         _paymentMode = try c.decode(LenientString.self, forKey: .paymentMode)
         _collectAmount = try c.decode(LenientDecimal.self, forKey: .collectAmount)
+        _tip = try c.decode(LenientDecimal.self, forKey: .tip)
+        _collectTotal = try c.decode(LenientDecimal.self, forKey: .collectTotal)
         _fee = try c.decode(LenientDecimal.self, forKey: .fee)
         _feePayer = try c.decode(LenientString.self, forKey: .feePayer)
         _distanceKm = try c.decode(LenientDouble.self, forKey: .distanceKm)
@@ -679,6 +686,8 @@ struct PoolQuoteDefaults: Decodable {
     @LenientString var feePayer: String?
     @LenientString var paymentMode: String?
     @LenientDecimal var collectAmount: Decimal?
+    @LenientDecimal var tip: Decimal?
+    @LenientDecimal var collectTotal: Decimal?
     @LenientString var dropAddress: String?
     @LenientDouble var distanceKm: Double?
     @LenientDecimal var freeFrom: Decimal?
@@ -689,6 +698,8 @@ struct PoolQuoteDefaults: Decodable {
         case feePayer = "fee_payer"
         case paymentMode = "payment_mode"
         case collectAmount = "collect_amount"
+        case tip
+        case collectTotal = "collect_total"
         case dropAddress = "drop_address"
         case distanceKm = "distance_km"
         case freeFrom = "free_from"
@@ -823,6 +834,18 @@ struct PoolQrAck: Decodable {
 
 // ── Подписи и форматирование ────────────────────────────────────────────────
 enum PoolFmt {
+    /// П-89: строка про чаевые курьеру. tip nil/0 — nil (как раньше).
+    static func tipLine(paymentMode: String?, collectAmount: Decimal?, collectTotal: Decimal?, tip: Decimal?) -> String? {
+        guard let tip = tip, tip > 0 else { return nil }
+        if paymentMode == "collect" {
+            // Оплачено заранее (collect_amount и collect_total "0.00"), режим переключили вручную — сумма неизвестна.
+            if (collectTotal ?? 0) <= 0 && (collectAmount ?? 0) <= 0 { return nil }
+            let total = (collectTotal ?? 0) > 0 ? (collectTotal ?? 0) : (collectAmount ?? 0) + tip
+            return "Курьер возьмёт с клиента \(Money.rub(total)), из них чаевые курьеру \(Money.rub(tip))"
+        }
+        return "Чаевые курьеру \(Money.rub(tip)) — отдать курьеру"
+    }
+
     /// Причины «Проблемы с доставкой» — CourierPool::PROBLEM_REASONS.
     static let problemReasons: [(code: String, label: String)] = [
         ("damaged", "Заказ испорчен"), ("not_delivered", "Не довёз"), ("late", "Сильно опоздал"),
