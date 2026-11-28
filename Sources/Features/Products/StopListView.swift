@@ -255,10 +255,10 @@ struct AddToStopSheet: View {
         return d
     }
 
-    /// Минут до ближайшей полуночи по Москве (не меньше 1).
+    /// Минут до ближайшей полуночи по поясу заведения (ShopTime.current; без города — Москва), не меньше 1.
     private static func minutesToMoscowMidnight(_ now: Date = Date()) -> Int {
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "Europe/Moscow") ?? .current
+        cal.timeZone = ShopTime.current
         let next = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) ?? now.addingTimeInterval(86_400)
         return max(1, Int((next.timeIntervalSince(now) / 60).rounded(.up)))
     }
