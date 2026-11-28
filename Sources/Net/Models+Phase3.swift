@@ -376,7 +376,7 @@ struct DocTypeStat: Decodable, Identifiable {
     var type: String?               // income | expense | move | inventory | return_supplier
     @LenientInt var cnt: Int?
     @LenientDecimal var amount: Decimal?
-    var id: String { type ?? UUID().uuidString }
+    var id: String { type ?? "doc-\(cnt ?? 0)-\(amount?.description ?? "")" }
 }
 
 struct WriteoffReason: Decodable, Identifiable {
@@ -384,14 +384,14 @@ struct WriteoffReason: Decodable, Identifiable {
     @LenientInt var cnt: Int?
     @LenientDecimal var qty: Decimal?
     @LenientDecimal var amount: Decimal?
-    var id: String { reason ?? UUID().uuidString }
+    var id: String { reason ?? "reason-\(cnt ?? 0)-\(qty?.description ?? "")-\(amount?.description ?? "")" }
 }
 
 struct ReceivedTopRow: Decodable, Identifiable {
     var name: String?
     @LenientDecimal var qty: Decimal?
     @LenientDecimal var amount: Decimal?
-    var id: String { name ?? UUID().uuidString }
+    var id: String { name ?? "recv-\(qty?.description ?? "")-\(amount?.description ?? "")" }
 }
 
 /// GET /api/seller/warehouse/writeoff-analytics?days= — {days, total, by_reason, top_items}.
@@ -702,7 +702,7 @@ struct DeliveryMethod: Decodable, Identifiable {
         case flatTimeMax = "flat_time_max"
         case flatCityOnly = "flat_city_only"
     }
-    var id: String { type ?? UUID().uuidString }
+    var id: String { type ?? "delivery-\(flatPrice?.description ?? "")" }
 }
 
 /// delivery_zones.* (SELECT *): pro-колонки (priority/цвета) — после миграции.
@@ -906,7 +906,7 @@ struct ActionStat: Decodable, Identifiable {
     var action: String?
     @LenientInt var cnt: Int?
     @LenientDecimal var amount: Decimal?
-    var id: String { action ?? UUID().uuidString }
+    var id: String { action ?? "act-\(cnt ?? 0)-\(amount?.description ?? "")" }
 }
 
 /// GET /api/seller/security/by_cashier — {rows} (SUM() MySQL приходит строками).
@@ -936,7 +936,7 @@ struct CashierRiskRow: Decodable, Identifiable {
         case noSale = "no_sale"
         case lastAt = "last_at"
     }
-    var id: String { actorName ?? UUID().uuidString }
+    var id: String { actorName ?? "actor-\(total ?? 0)-\(lastAt ?? "")" }
 }
 
 /// GET /api/seller/security/alerts — {alerts, enabled}.
@@ -1238,7 +1238,7 @@ struct KycCheck: Decodable, Identifiable {
     var label: String?
     @LenientBool var done: Bool?
     var hint: String?
-    var id: String { key ?? UUID().uuidString }
+    var id: String { key ?? "kyc-\(label ?? "")" }
 }
 
 // ── Подписи Фазы 3 ───────────────────────────────────────────────────────────

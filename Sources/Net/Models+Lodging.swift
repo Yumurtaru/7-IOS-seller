@@ -39,7 +39,7 @@ struct LodgingReadinessItem: Decodable, Identifiable, Hashable {
     let label: String?
     let hint: String?
     @LenientBool var ok: Bool?
-    var id: String { key ?? label ?? UUID().uuidString }
+    var id: String { key ?? label ?? hint ?? "" }
 }
 
 struct LodgingReadiness: Decodable, Hashable {

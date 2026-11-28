@@ -185,7 +185,7 @@ struct ClientTopItem: Decodable, Identifiable {
     var name: String?
     @LenientDecimal var qty: Decimal?
     @LenientInt var times: Int?
-    var id: String { name ?? UUID().uuidString }
+    var id: String { name ?? "top-\(qty?.description ?? "")-\(times ?? 0)" }
 }
 
 /// Список строк, который не роняет весь объект: не массив — nil, нестроковые
@@ -297,7 +297,7 @@ struct PromoCatalogType: Decodable, Identifiable, Hashable {
     /// подпись, вид ввода и варианты. Старый сервер поля не шлёт → nil,
     /// тогда подписи — свои (PromoFieldLabels).
     var fieldDefs: [PromoFieldDef]?
-    var id: String { type ?? UUID().uuidString }
+    var id: String { type ?? "type-\(label ?? "")" }
 
     enum CodingKeys: String, CodingKey {
         case type, label, fields
@@ -457,7 +457,7 @@ struct StaffPreset: Decodable, Identifiable {
     var name: String?
     var color: String?
     @LenientPermissionMap var permissions: [String: Bool]
-    var id: String { code ?? UUID().uuidString }
+    var id: String { code ?? "preset-\(name ?? "")" }
 }
 
 struct StaffRole: Decodable, Identifiable {
@@ -619,7 +619,7 @@ struct AnalyticsDayPoint: Decodable, Identifiable {
     var d: String?
     @LenientDecimal var r: Decimal?
     @LenientInt var c: Int?
-    var id: String { d ?? UUID().uuidString }
+    var id: String { d ?? "day-\(r?.description ?? "")-\(c ?? 0)" }
 }
 
 struct HeatPoint: Decodable {
@@ -632,13 +632,13 @@ struct AnalyticsTopItem: Decodable, Identifiable {
     var name: String?
     @LenientDecimal var qty: Decimal?
     @LenientDecimal var rev: Decimal?
-    var id: String { name ?? UUID().uuidString }
+    var id: String { name ?? "top-\(qty?.description ?? "")-\(rev?.description ?? "")" }
 }
 
 struct DonutSlice: Decodable, Identifiable {
     var t: String?              // delivery | pickup | dine_in
     @LenientInt var c: Int?
-    var id: String { t ?? UUID().uuidString }
+    var id: String { t ?? "slice-\(c ?? 0)" }
 }
 
 struct FunnelData: Decodable {
@@ -656,7 +656,7 @@ struct SourcePoint: Decodable, Identifiable {
         case newC = "new_c"
         case repC = "rep_c"
     }
-    var id: String { d ?? UUID().uuidString }
+    var id: String { d ?? "src-\(newC ?? 0)-\(repC ?? 0)" }
 }
 
 /// GET /api/seller/analytics/top-products — таблица топ-позиций.
@@ -729,7 +729,7 @@ struct CategoryReportRow: Decodable, Identifiable {
     var category: String?
     @LenientDecimal var rev: Decimal?
     @LenientDecimal var qty: Decimal?
-    var id: String { category ?? UUID().uuidString }
+    var id: String { category ?? "cat-\(rev?.description ?? "")-\(qty?.description ?? "")" }
 }
 
 struct CommissionReport: Decodable {
@@ -802,7 +802,7 @@ struct PaymentMethodSetting: Decodable, Identifiable {
         case isEnabled = "is_enabled"
         case availableFor = "available_for"
     }
-    var id: String { type ?? UUID().uuidString }
+    var id: String { type ?? "pay-\(comment ?? "")" }
     var availableForList: [String] {
         guard let raw = availableFor, let data = raw.data(using: .utf8),
               let arr = try? JSONSerialization.jsonObject(with: data) as? [String] else {

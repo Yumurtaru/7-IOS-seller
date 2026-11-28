@@ -79,6 +79,7 @@ final class Session: ObservableObject {
     private var pushUnregister: Task<Void, Never>?
 
     private init() {
+        API.clearTempFiles()
         isLoggedIn = Keychain.get(.accessToken) != nil
         loadPersisted()
         API.shared.onUnauthorized = { [weak self] in
@@ -212,6 +213,7 @@ final class Session: ObservableObject {
         if serverLogout { Task { await API.shared.logout(accessToken: tok, pushToken: push, refreshToken: rt) } }
         Keychain.clearAll()
         API.clearCookies()
+        API.clearTempFiles()
         UserDefaults.standard.removeObject(forKey: "seller_user")
         UserDefaults.standard.removeObject(forKey: "seller_permissions")
         UserDefaults.standard.removeObject(forKey: "seller_role_name")

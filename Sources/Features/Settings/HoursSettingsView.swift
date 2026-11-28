@@ -63,7 +63,7 @@ final class HoursSettingsViewModel: ObservableObject {
         let str = (s?.isEmpty == false) ? s! : fallback
         return timeFmt.date(from: str)
             ?? timeFmt.date(from: str + ":00")
-            ?? timeFmt.date(from: fallback)!
+            ?? timeFmt.date(from: fallback) ?? Date()
     }
 
     func load() async {

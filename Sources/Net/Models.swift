@@ -291,7 +291,7 @@ struct ChartPoint: Decodable, Identifiable {
     var d: String?
     @LenientInt var cnt: Int?
     @LenientDecimal var rev: Decimal?
-    var id: String { d ?? UUID().uuidString }
+    var id: String { d ?? "pt-\(cnt ?? 0)-\(rev?.description ?? "")" }
 }
 
 // ── Заказы ───────────────────────────────────────────────────────────────────

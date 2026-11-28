@@ -397,6 +397,7 @@ final class API {
         cfg.timeoutIntervalForResource = 60
         cfg.waitsForConnectivity = true
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.urlCache = nil   // ответы API (персональные данные) не пишутся на диск; картинки — в общем URLCache.shared
         return URLSession(configuration: cfg)
     }()
 
@@ -408,6 +409,7 @@ final class API {
         cfg.timeoutIntervalForResource = 1800
         cfg.waitsForConnectivity = false
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.urlCache = nil   // ответы API (персональные данные) не пишутся на диск; картинки — в общем URLCache.shared
         return URLSession(configuration: cfg)
     }()
 
@@ -421,6 +423,7 @@ final class API {
         cfg.timeoutIntervalForResource = 300
         cfg.waitsForConnectivity = false
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.urlCache = nil   // ответы API (персональные данные) не пишутся на диск; картинки — в общем URLCache.shared
         return URLSession(configuration: cfg)
     }()
 
@@ -1049,8 +1052,9 @@ final class API {
            let range = disposition.range(of: "filename=\"") {
             let tail = disposition[range.upperBound...]
             if let end = tail.firstIndex(of: "\"") {
-                let n = String(tail[..<end])
-                if !n.isEmpty { filename = n }
+                // Только имя файла: без пути и «..» (подмена каталога сервером).
+                let n = (String(tail[..<end]) as NSString).lastPathComponent
+                if !n.isEmpty && n != ".." && n != "." { filename = n }
             }
         }
         let url = FileManager.default.temporaryDirectory
@@ -1059,7 +1063,7 @@ final class API {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: url)
-        do { try data.write(to: url) } catch { throw APIError.decoding }
+        do { try data.write(to: url, options: .completeFileProtection) } catch { throw APIError.decoding }
         return url
     }
 
@@ -1143,8 +1147,17 @@ final class API {
         let dest = dir.appendingPathComponent(filename)
         try? FileManager.default.removeItem(at: dest)
         do { try FileManager.default.moveItem(at: tmp, to: dest) } catch { throw APIError.decoding }
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: dest.path)
         let warn = (http?.value(forHTTPHeaderField: "X-Yumurta-Warning") ?? "").lowercased()
         return (dest, warn.split(separator: ",").contains { $0.trimmingCharacters(in: .whitespaces) == "vat_not_set" })
+    }
+
+    /// Выгрузки и вложения поддержки во временной папке: при выходе и запуске стираются.
+    static func clearTempFiles() {
+        let tmp = FileManager.default.temporaryDirectory
+        for d in ["exports", "support"] {
+            try? FileManager.default.removeItem(at: tmp.appendingPathComponent(d, isDirectory: true))
+        }
     }
 
     // ── Внутренности ─────────────────────────────────────────────────────────

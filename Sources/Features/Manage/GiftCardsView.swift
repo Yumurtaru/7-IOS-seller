@@ -135,7 +135,7 @@ struct GiftCardsView: View {
                     }
                     Spacer()
                     Button {
-                        UIPasteboard.general.string = code
+                        copyGiftCode(code)
                     } label: {
                         Label("Копировать", systemImage: "doc.on.doc")
                     }
@@ -215,7 +215,7 @@ private struct GiftCardRow: View {
                 // у только что выпущенной (клиент звонит и просит продиктовать код).
                 if let code = card.code, !code.isEmpty {
                     Button {
-                        UIPasteboard.general.string = code
+                        copyGiftCode(code)
                         copied = true
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                     } label: {
@@ -328,4 +328,11 @@ private struct GiftCardCreateSheet: View {
             .interactiveDismissDisabled(sending)
         }
     }
+}
+
+/// Код подарочной карты в буфер: только на этом телефоне (без «Универсального буфера») и не дольше 10 минут.
+private func copyGiftCode(_ code: String) {
+    let expires = Date().addingTimeInterval(600)
+    UIPasteboard.general.setItems([["public.utf8-plain-text": code]],
+                                  options: [.localOnly: true, .expirationDate: expires])
 }

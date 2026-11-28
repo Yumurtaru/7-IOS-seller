@@ -468,6 +468,7 @@ final class ShopSupportViewModel: ObservableObject {
         var name = att.displayName
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: ":", with: "_")
+            .replacingOccurrences(of: "..", with: "_")
         if !name.lowercased().hasSuffix(".pdf") { name += ".pdf" }
         let fileName = name
         Task { [weak self] in
@@ -485,7 +486,7 @@ final class ShopSupportViewModel: ObservableObject {
                         do {
                             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                             let dest = dir.appendingPathComponent(fileName)
-                            try data.write(to: dest)
+                            try data.write(to: dest, options: .completeFileProtection)
                             return dest
                         } catch {
                             return nil
