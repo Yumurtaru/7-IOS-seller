@@ -450,9 +450,22 @@ extension API {
         return try await get("api/seller/clients", query: q, as: [ClientSummary].self)
     }
 
-    /// АY: сводка сегментов для чипов. Старый сервер (404/405) и любой сбой — nil.
-    func clientSegments() async -> ClientSegmentsStats? {
-        try? await getDetailed("api/seller/clients/segments", as: ClientSegmentsStats.self, retries: 0)
+    /// АY: сводка сегментов для чипов. .noRoute — старый сервер (404/405); .failed —
+    /// временный сбой или отмена: прежнее состояние экрана не трогаем.
+    enum ClientSegmentsFetch {
+        case ok(ClientSegmentsStats)
+        case noRoute
+        case failed
+    }
+
+    func clientSegments() async -> ClientSegmentsFetch {
+        do {
+            return .ok(try await getDetailed("api/seller/clients/segments", as: ClientSegmentsStats.self, retries: 0))
+        } catch {
+            if API.isNoRoute(error) { return .noRoute }
+            if let e = error as? APIDetailedError, e.status == 404 { return .noRoute }
+            return .failed
+        }
     }
 
     func client(id: Int) async throws -> ClientDetail {

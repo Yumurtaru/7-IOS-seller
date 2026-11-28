@@ -23,7 +23,7 @@ enum StationPerms {
     static let byType: [String: [String]] = [
         "kiosk": ["sell", "pay_cash", "pay_card", "reprint", "refund", "cancel_order",
                   "discount", "open_drawer", "x_report", "z_report", "price_override", "cook_unpaid",
-                  "edit_order", "points_phone"],   // points_phone — К-51 (А1106), как на сервере
+                  "edit_order", "points_phone", "service_charge_off", "mark_withdraw"],   // points_phone — К-51 (А1106); service_charge_off, mark_withdraw — К-74, как на сервере
         "kitchen": ["view_orders", "mark_ready", "stop_list"],
         "bar": ["view_orders", "mark_ready", "stop_list"],
         "picker": ["view_orders", "mark_collected", "report_shortage", "edit_order"],
@@ -42,6 +42,7 @@ enum StationPerms {
         "mark_collected": "Отметка сборки",
         "report_shortage": "Сообщить о недостаче",
         "edit_order": "Правка состава заказа",
+        "service_charge_off": "Отключение сервисного сбора", "mark_withdraw": "Вывод из оборота (Честный ЗНАК)",
     ]
 
     /// Безопасный минимум — тот же, что ставит сервер, если прав не прислали

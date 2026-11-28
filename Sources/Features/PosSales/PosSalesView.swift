@@ -83,6 +83,10 @@ final class PosSalesViewModel: ObservableObject {
         if items.isEmpty && receipts.isEmpty { state = .loading }
         await loadItems()
         await loadReceipts(reset: true)
+        // Отмена (уход с экрана, пересоздание .task): загрузка не завершилась, «Продаж нет» не показываем.
+        // Остаёмся в .loading (не .idle — при пустых списках он рисуется как «Продаж нет»): .task при
+        // возврате на экран загрузит заново, т. к. state != .loaded.
+        if Task.isCancelled { return }
         if case .failed = state {} else { state = .loaded }
     }
 

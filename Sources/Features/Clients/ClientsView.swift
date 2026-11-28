@@ -52,19 +52,30 @@ final class ClientsViewModel: ObservableObject {
     private var applyingServerState = false
 
     func loadSegments() async {
-        let s = await API.shared.clientSegments()
-        segments = s
-        // Сайт откатили — сортировку снимаем: список шёл бы «по сумме» под другой подписью.
-        if s == nil && sort != .spent { sort = .spent }
+        switch await API.shared.clientSegments() {
+        case .ok(let s):
+            segments = s
+        case .noRoute:
+            segments = nil
+            // Сайт откатили — сортировку снимаем: список шёл бы «по сумме» под другой подписью.
+            if sort != .spent { sort = .spent }
+        case .failed:
+            break   // временный сбой/отмена: segments и sort оставляем прежними
+        }
     }
 
     func load() async {
         // Сортировка выбрана — сначала убеждаемся, что сервер её ещё знает
         // (сводка сегментов отвечает): иначе список «по сумме» шёл бы под другой подписью.
         if sort != .spent && segments != nil {
-            let s = await API.shared.clientSegments()
-            if s == nil { segments = nil; sort = .spent; return }   // didSet sort перечитает
-            segments = s
+            switch await API.shared.clientSegments() {
+            case .ok(let s):
+                segments = s
+            case .noRoute:
+                segments = nil; sort = .spent; return   // didSet sort перечитает
+            case .failed:
+                break   // временный сбой/отмена: оставляем прежние segments и sort
+            }
         }
         loadGen += 1
         let myGen = loadGen

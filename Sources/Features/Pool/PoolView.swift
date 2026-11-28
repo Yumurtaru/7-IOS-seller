@@ -78,6 +78,7 @@ final class PoolCallsViewModel: ObservableObject {
         gen += 1
         let my = gen
         if !silent || calls.isEmpty { state = .loading }
+        moreError = nil   // ошибка догрузки прежнего списка к новому не относится
         do {
             let list = try await API.shared.poolCalls(status: filter, page: 1)
             guard my == gen else { return }
@@ -98,6 +99,7 @@ final class PoolCallsViewModel: ObservableObject {
         loadingMore = true
         defer { loadingMore = false }
         let my = gen
+        moreError = nil
         do {
             let list = try await API.shared.poolCalls(status: filter, page: page + 1)
             guard my == gen else { return }
@@ -106,9 +108,24 @@ final class PoolCallsViewModel: ObservableObject {
             calls += list.filter { !known.contains($0.callId) }
             canLoadMore = list.count >= Self.perPage
         } catch {
-            // Ошибка догрузки старого фильтра не должна гасить «ещё» у нового списка.
-            if my == gen { canLoadMore = false }
+            // Сбой догрузки не обрывает список: флаг «ещё» остаётся, под списком — «Повторить».
+            // Ошибка старого фильтра (gen сменился) и отмена не показываются.
+            guard my == gen, !Self.isCancelled(error) else { return }
+            moreError = error.localizedDescription
         }
+    }
+
+    /// Следующая страница не загрузилась — строка «Повторить» под списком.
+    @Published var moreError: String?
+
+    func retryMore() async {
+        moreError = nil
+        await loadMore()
+    }
+
+    static func isCancelled(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        return (error as? URLError)?.code == .cancelled
     }
 
     func replace(_ c: PoolCall) {
@@ -278,10 +295,18 @@ struct PoolView: View {
                     }
                     .buttonStyle(.plain)
                     .onAppear {
-                        if c.callId == callsVM.calls.last?.callId { Task { await callsVM.loadMore() } }
+                        if c.callId == callsVM.calls.last?.callId, callsVM.moreError == nil { Task { await callsVM.loadMore() } }
                     }
                 }
                 if callsVM.loadingMore { ProgressView().padding() }
+                if let err = callsVM.moreError, !callsVM.calls.isEmpty {
+                    Button { Task { await callsVM.retryMore() } } label: {
+                        Text("Не загрузилось: \(err) · Повторить")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundColor(Brand.red)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
             }
             .padding(16)
         }
@@ -786,6 +811,7 @@ struct PoolLedgerView: View {
     @State private var page = 1
     @State private var canMore = false
     @State private var loadingMore = false
+    @State private var moreError: String?
     @State private var gen = 0
 
     private static let perPage = 50   // CourierPool::sellerLedger, $per = 50
@@ -819,10 +845,18 @@ struct PoolLedgerView: View {
                             .foregroundColor((e.amountForMe ?? 0) > 0 ? Brand.text : Brand.green)
                     }
                     .onAppear {
-                        if e.id == rows.last?.id { Task { await loadMore() } }
+                        if e.id == rows.last?.id, moreError == nil { Task { await loadMore() } }
                     }
                 }
                 if loadingMore { ProgressView().frame(maxWidth: .infinity) }
+                if let err = moreError, !rows.isEmpty {
+                    Button { retryMore() } label: {
+                        Text("Не загрузилось: \(err) · Повторить")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundColor(Brand.red)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
             }
             .listRowBackground(Brand.card)
         }
@@ -840,6 +874,7 @@ struct PoolLedgerView: View {
     private func load() async {
         gen += 1
         let my = gen
+        moreError = nil
         if rows.isEmpty { state = .loading }
         do {
             let list = try await API.shared.poolLedger(courierId: courierId, page: 1)
@@ -856,11 +891,17 @@ struct PoolLedgerView: View {
         }
     }
 
+    private func retryMore() {
+        moreError = nil
+        Task { await loadMore() }
+    }
+
     private func loadMore() async {
         guard canMore, !loadingMore else { return }
         loadingMore = true
         defer { loadingMore = false }
         let my = gen
+        moreError = nil
         do {
             let list = try await API.shared.poolLedger(courierId: courierId, page: page + 1)
             // Пока грузили, список перечитали с первой страницы — эта страница уже не по порядку.
@@ -870,8 +911,9 @@ struct PoolLedgerView: View {
             rows += list.filter { !known.contains($0.id ?? 0) }
             canMore = list.count >= Self.perPage
         } catch {
-            guard my == gen else { return }
-            canMore = false
+            // Сбой не обрывает список: флаг остаётся, под списком «Повторить». Отмену не показываем.
+            guard my == gen, !PoolCallsViewModel.isCancelled(error) else { return }
+            moreError = error.localizedDescription
         }
     }
 }

@@ -34,6 +34,8 @@ struct ProductDraft: Codable, Equatable {
     var isMarked = false
     /// O1: оптовые ступени нового товара. Поле необязательное — старые черновики читаются.
     var tiers: [DraftTier]?
+    /// А2786: «Название в чеке». Необязательное — старые черновики читаются.
+    var receiptName: String?
     /// Последняя попытка создания ушла на сервер, а ответа не было (обрыв,
     /// выгрузка приложения посреди запроса): товар мог уже создаться.
     var maybeSent = false
@@ -41,7 +43,7 @@ struct ProductDraft: Codable, Equatable {
 
     /// Есть что восстанавливать: хоть одно поле заполнено.
     var hasContent: Bool {
-        let texts = [name, descriptionText, price, priceOld, weight, article, barcode,
+        let texts = [name, descriptionText, price, priceOld, weight, article, barcode, receiptName ?? "",
                      calories, proteins, fats, carbs]
         return texts.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             || !tags.isEmpty || !allergens.isEmpty || categoryId != nil

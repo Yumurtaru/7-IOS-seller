@@ -895,9 +895,15 @@ struct ProductDetail: Decodable {
     @LenientDecimal var stockQty: Decimal?
     /// А1331: опт категории, действующий для товара (null — нет). Старый сервер — nil.
     @LenientObject var wholesaleCategory: WholesaleCategoryInfo?
+    /// А2786: «Название в чеке». Новый сервер шлёт ключ всегда (null — отдельного названия нет), старый — не шлёт.
+    var receiptNameBox = ReceiptNameBox()
+    var receiptName: String? { receiptNameBox.value }
+    /// Сервер прислал ключ receipt_name (значение может быть null).
+    var receiptNameKnown: Bool { receiptNameBox.known }
 
     enum CodingKeys: String, CodingKey {
         case id, name, description, type, price, unit, weight, article, barcode
+        case receiptNameBox = "receipt_name"
         case wholesaleCategory = "wholesale_category"
         case purchasePrice = "purchase_price"
         case stockQty = "stock_qty"
@@ -912,6 +918,25 @@ struct ProductDetail: Decodable {
         case qtyFractional = "qty_fractional"
         case qtyStep = "qty_step"
         case qtyPresets = "qty_presets"
+    }
+}
+
+/// Значение receipt_name + признак «ключ был в ответе». Отсутствующий ключ — known=false (не ошибка).
+struct ReceiptNameBox: Decodable {
+    var value: String?
+    var known = false
+    init() {}
+    init(from decoder: Decoder) throws {
+        known = true
+        value = try? decoder.singleValueContainer().decode(String.self)
+    }
+}
+
+extension KeyedDecodingContainer {
+    func decode(_ type: ReceiptNameBox.Type, forKey key: Key) throws -> ReceiptNameBox {
+        guard contains(key) else { return ReceiptNameBox() }
+        guard let d = try? superDecoder(forKey: key) else { return ReceiptNameBox() }
+        return (try? ReceiptNameBox(from: d)) ?? ReceiptNameBox()
     }
 }
 

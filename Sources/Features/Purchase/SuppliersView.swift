@@ -278,13 +278,37 @@ final class SupplierDetailViewModel: ObservableObject {
     @Published var prices: [SupplierPrice] = []
     @Published var state: LoadState = .idle
     @Published var error: String?
+    /// Прайс не загрузился (не «пуст»): текст ошибки, под ним «Повторить».
+    @Published var pricesError: String?
+
+    /// Ручки/таблицы прайса нет (старый сервер, 503 до миграции) — это «пусто», не сбой.
+    private static func isPricesAbsent(_ error: Error) -> Bool {
+        if let e = error as? APIDetailedError { return e.status == 404 || e.status == 405 || e.status == 503 }
+        if let e = error as? APIError, case .http(let c) = e { return c == 404 || c == 503 }
+        return false
+    }
 
     func load(id: Int) async {
         if detail == nil { state = .loading }
         do {
             detail = try await API.shared.supplier(id: id)
-            // Прайс может быть не установлен (503 до миграции) — не роняем экран.
-            prices = (try? await API.shared.supplierPrices(supplierId: id)) ?? []
+            // Прайс может быть не установлен (404/503 до миграции) — не роняем экран, список пуст.
+            // Любой другой сбой: показанный прайс не стираем, показываем pricesError с «Повторить».
+            do {
+                prices = try await API.shared.supplierPrices(supplierId: id)
+                pricesError = nil
+            } catch is CancellationError {
+                if state == .loading { state = .idle }
+                return
+            } catch {
+                if (error as? URLError)?.code == .cancelled { if state == .loading { state = .idle }; return }
+                if Self.isPricesAbsent(error) {
+                    prices = []
+                    pricesError = nil
+                } else {
+                    pricesError = error.localizedDescription
+                }
+            }
             state = .loaded
         } catch is CancellationError {
             if state == .loading { state = .idle }   // отмена: спиннер не должен висеть
@@ -411,10 +435,22 @@ struct SupplierDetailView: View {
         }
     }
 
+    private func retryPrices() {
+        Task { await vm.load(id: supplierId) }
+    }
+
     private var pricesCard: some View {
         SectionCard(title: "Прайс-лист") {
+            if let err = vm.pricesError {
+                Text("Прайс не загрузился: \(err)").font(.caption).foregroundColor(Brand.red)
+                Button { retryPrices() } label: {
+                    Text("Повторить").font(.footnote.weight(.semibold))
+                }
+            }
             if vm.prices.isEmpty {
-                Text("Позиции прайса не заведены").font(.caption).foregroundColor(Brand.muted)
+                if vm.pricesError == nil {
+                    Text("Позиции прайса не заведены").font(.caption).foregroundColor(Brand.muted)
+                }
             } else {
                 LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(vm.prices) { p in

@@ -33,6 +33,13 @@ final class ProductEditViewModel: ObservableObject {
     @Published var unit = ""
     @Published var weight = ""
     @Published var article = ""
+    /// А2786: «Название в чеке». Ключ receipt_name уходит только при изменении (receiptLoaded — как пришло, нормализовано).
+    @Published var receiptName = ""
+    private var receiptLoaded = ""
+    /// Сервер прислал ключ receipt_name (новый сервер); у нового товара поле показываем всегда.
+    @Published private(set) var receiptKnown = false
+    /// 422 errors.receipt_name — текст сервера под полем.
+    @Published var receiptError: String?
     @Published var barcode = ""
     /// Скан штрихкода: подпись «взят из кода маркировки» и предупреждение о дубле (не блокирует сохранение).
     @Published var barcodeNote: String?
@@ -146,6 +153,7 @@ final class ProductEditViewModel: ObservableObject {
         name = d.name; descriptionText = d.descriptionText; categoryId = d.categoryId
         type = d.type; price = d.price; priceOld = d.priceOld; unit = d.unit; weight = d.weight
         article = d.article; barcode = d.barcode; tags = d.tags; allergens = d.allergens
+        receiptName = d.receiptName ?? ""
         calories = d.calories; proteins = d.proteins; fats = d.fats; carbs = d.carbs
         status = d.status; isAvailable = d.isAvailable; isMarked = d.isMarked
         tierRows = (d.tiers ?? []).map { Wholesale.Row(qty: $0.qty, price: $0.price) }
@@ -159,6 +167,7 @@ final class ProductEditViewModel: ObservableObject {
                      calories: calories, proteins: proteins, fats: fats, carbs: carbs,
                      status: status, isAvailable: isAvailable, isMarked: isMarked,
                      tiers: tierRows.isEmpty ? nil : tierRows.map { DraftTier(qty: $0.qty, price: $0.price) },
+                     receiptName: receiptName.isEmpty ? nil : receiptName,
                      maybeSent: maybeSent)
     }
 
@@ -225,6 +234,10 @@ final class ProductEditViewModel: ObservableObject {
             unit = p.unit ?? ""
             weight = p.weight.map { "\($0)" } ?? ""
             article = p.article ?? ""
+            receiptKnown = p.receiptNameKnown
+            receiptLoaded = Self.normReceipt(p.receiptName ?? "")
+            receiptName = p.receiptName ?? ""
+            receiptError = nil
             barcode = p.barcode ?? ""
             tags = p.tags ?? []
             allergens = p.allergens ?? []
@@ -322,6 +335,26 @@ final class ProductEditViewModel: ObservableObject {
         return t.isEmpty ? nil : t
     }
 
+    /// А2786: как нормализует сервер — края обрезаны, подряд идущие пробелы схлопнуты в один.
+    static func normReceipt(_ s: String) -> String {
+        s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    /// 422 с errors.receipt_name: текст сервера как есть — под полем.
+    private static func receiptText(_ error: Error) -> String? {
+        guard let d = error as? APIDetailedError,
+              let t = d.fields["receipt_name"]?.first?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !t.isEmpty else { return nil }
+        return t
+    }
+
+    /// Показать ошибку: receipt_name — под полем, price_tiers — под оптом, остальное — общая.
+    private func showSaveError(_ error: Error, raw: String) {
+        if let t = Self.receiptText(error) { receiptError = t }
+        else if let t = Self.tiersText(error) { tiersError = t }
+        else { self.error = raw }
+    }
+
     /// 422 с errors.price_tiers: первый текст сервера — под блоком «Оптовые цены».
     private static func tiersText(_ error: Error) -> String? {
         guard let d = error as? APIDetailedError,
@@ -383,6 +416,13 @@ final class ProductEditViewModel: ObservableObject {
                 }
             }
         }
+        // А2786: предел сервера — 128 знаков (кодовые точки) после схлопывания пробелов; локально не шлём.
+        let receiptNow = Self.normReceipt(receiptName)
+        if receiptNow.unicodeScalars.count > 128 {
+            receiptError = "Название в чеке — не длиннее 128 знаков (так требует формат кассового чека)"
+            return false
+        }
+        receiptError = nil
         isSaving = true
         defer { isSaving = false }
         let art = article.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -411,6 +451,10 @@ final class ProductEditViewModel: ObservableObject {
         ]
         // Ключ — только если сервер прислал поле или продавец трогал блок (иначе его нет совсем).
         if let tiersBody = tiersBody { fields["price_tiers"] = tiersBody }
+        // А2786: ключ — только если продавец изменил значение (при создании — только если не пусто); пусто → "" (снять).
+        if productId == nil ? !receiptNow.isEmpty : (receiptKnown && receiptNow != receiptLoaded) {
+            fields["receipt_name"] = receiptNow
+        }
         // А1328: закупочная цена — ключ только при изменении и праве «Цены»; очищенное поле — явный null.
         let newPurchase: Decimal? = dec(purchasePrice).flatMap { Money.strict($0) }
         let oldPurchase: Decimal? = dec(purchaseLoaded).flatMap { Money.strict($0) }
@@ -430,9 +474,10 @@ final class ProductEditViewModel: ObservableObject {
             guard let id = productId else { return await create(body) }
             try await API.shared.saveProduct(id: id, fields: body)
             purchaseLoaded = purchasePrice
+            receiptLoaded = receiptNow
             return true
         } catch {
-            if let t = Self.tiersText(error) { tiersError = t } else { self.error = error.localizedDescription }
+            showSaveError(error, raw: error.localizedDescription)
             return false
         }
     }
@@ -450,6 +495,8 @@ final class ProductEditViewModel: ObservableObject {
         do {
             let newId = try await API.shared.createProduct(fields: body, keys: idem)
             purchaseLoaded = purchasePrice
+            receiptLoaded = Self.normReceipt(receiptName)
+            receiptKnown = true
             pendingBody = nil
             unknownOutcome = false
             draftMaybeSent = false
@@ -477,7 +524,7 @@ final class ProductEditViewModel: ObservableObject {
                     draftMaybeSent = true
                     self.error = msg + ". Прошлая попытка могла создать товар — проверьте список товаров, прежде чем сохранять снова."
                 } else {
-                    if let t = Self.tiersText(error) { tiersError = t } else { self.error = raw }
+                    showSaveError(error, raw: raw)
                 }
                 // 401 на первой попытке — запрос не выполнен: черновик без пометки
                 // «могло дойти» (ключ черновика взят при открытии и пережил выход).
@@ -841,6 +888,9 @@ struct ProductEditView: View {
 
                 Section("Учёт") {
                     TextField("Артикул", text: $vm.article)
+                    if vm.isNew || vm.receiptKnown {
+                        receiptNameField
+                    }
                     HStack(spacing: 6) {
                         TextField("Штрихкод", text: $vm.barcode).keyboardType(.numberPad)
                             .onChange(of: vm.barcode) { newValue in vm.barcodeEdited(newValue) }
@@ -1012,6 +1062,19 @@ struct ProductEditView: View {
     private func stockText(_ q: Decimal) -> String {
         let u = vm.unit.trimmingCharacters(in: .whitespaces)
         return "Сейчас: " + QtyFmt.qty(q) + " " + (u.isEmpty ? "шт" : u)
+    }
+
+    /// А2786: «Название в чеке» — поле, подсказка и текст ошибки сервера.
+    private var receiptNameField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TextField("Название в чеке", text: $vm.receiptName)
+                .onChange(of: vm.receiptName) { _ in vm.receiptError = nil }
+            Text("Печатается только в кассовом чеке. Пусто — в чеке будет «Название»")
+                .font(.caption).foregroundColor(Brand.muted)
+            if let e = vm.receiptError {
+                Text(e).font(.caption).foregroundColor(Brand.red)
+            }
+        }
     }
 
     /// O1: «Оптовые цены». Право «Цены» — как у поля цены.

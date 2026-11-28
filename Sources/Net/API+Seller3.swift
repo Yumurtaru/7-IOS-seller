@@ -129,7 +129,8 @@ extension API {
 
     // ── Прайс-листы поставщиков (routes/seller_purchase.php) ─────────────────
     func supplierPrices(supplierId: Int) async throws -> [SupplierPrice] {
-        try await get("api/seller/suppliers/\(supplierId)/prices", as: [SupplierPrice].self)
+        // getDetailed: отказ приходит со статусом (404/503 — «прайса нет» отличаем от сбоя).
+        try await getDetailed("api/seller/suppliers/\(supplierId)/prices", as: [SupplierPrice].self)
     }
 
     /// Upsert по (supplier, позиция): kind ∈ product|ingredient.
