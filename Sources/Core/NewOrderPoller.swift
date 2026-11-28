@@ -50,6 +50,7 @@ final class NewOrderPoller: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
             Task { @MainActor in await NewOrderPoller.shared.tick() }
         }
+        timer?.tolerance = 5
         // При запуске start() зовут почти разом didBecomeActive и MainTabView
         // (а при смене магазина — shopChanged и пересозданные вкладки): уходило
         // 2–3 одинаковых GET new-count. Запрос этой эпохи уже идёт — второй не шлём.
@@ -117,8 +118,8 @@ final class NewOrderPoller: ObservableObject {
         Self.setAppBadge(0)
     }
 
-    /// Бейдж иконки. setBadgeCount есть только с iOS 17, а цель сборки — iOS 16:
-    /// без проверки версии сборка не проходит; на iOS 16 — старым свойством.
+    /// Бейдж иконки. setBadgeCount — под проверкой версии (так сборка Codemagic уже проходила);
+    /// на iOS 16 — старым свойством.
     private static func setAppBadge(_ n: Int) {
         if #available(iOS 17.0, *) {
             UNUserNotificationCenter.current().setBadgeCount(n) { _ in }

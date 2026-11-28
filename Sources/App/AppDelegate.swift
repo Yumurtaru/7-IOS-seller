@@ -23,22 +23,45 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // фото товаров качались заново при каждой прокрутке. API его не трогает.
         URLCache.shared = URLCache(memoryCapacity: 30 * 1024 * 1024, diskCapacity: 100 * 1024 * 1024)
 
-        // Разрешение спрашиваем ЗДЕСЬ и безусловно — как в приложении покупателя.
-        // Раньше запрос висел в .task экрана и срабатывал только если пользователь
-        // УЖЕ вошёл на момент запуска. При обычном сценарии «установил → открыл →
-        // ввёл логин» условие не выполнялось никогда: окно iOS не показывалось, а
-        // приложение не появлялось даже в «Настройки → Уведомления» — система
-        // показывает там только те приложения, которые хоть раз спросили разрешение.
-        requestPushAuth()
+        // При запуске окно разрешения НЕ показываем безусловно: после входа его
+        // запрашивает LoginView (PushManager.requestAuthorization), так приложение
+        // появляется в «Настройки → Уведомления». Здесь — только регистрация токена,
+        // если разрешение уже есть; и разовый запрос тем, кто уже вошёл и ни разу
+        // не отвечал (обновился со старой версии).
+        syncPushAuthOnLaunch()
 
-        // Холодный старт по тапу на уведомление: разбираем payload сразу.
-        if let remote = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
+        // Холодный старт по тапу на уведомление: разбираем payload сразу. Запуск в
+        // фоне тихим push (applicationState == .background) заказ не открывает.
+        if application.applicationState != .background,
+           let remote = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
             Task { @MainActor in DeepLinkRouter.shared.handlePush(userInfo: remote) }
         }
         return true
     }
 
-    func requestPushAuth() {
+    private func syncPushAuthOnLaunch() {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let status = settings.authorizationStatus
+            Task { @MainActor in
+                PushManager.shared.refreshAuthorizationStatus()
+                switch status {
+                case .authorized, .provisional, .ephemeral:
+                    UIApplication.shared.registerForRemoteNotifications()
+                case .notDetermined:
+                    if Session.shared.isLoggedIn {
+                        Self.askPushAuth()
+                    }
+                default:
+                    break
+                }
+            }
+        }
+    }
+
+    func requestPushAuth() { Self.askPushAuth() }
+
+    /// Без экземпляра: при @UIApplicationDelegateAdaptor `UIApplication.shared.delegate as? AppDelegate` — nil.
+    static func askPushAuth() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             DispatchQueue.main.async {
                 PushManager.shared.refreshAuthorizationStatus()
@@ -98,6 +121,22 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             // Push адресован другому пользователю (data.user_id, токен остался
             // от прежнего аккаунта на этом телефоне) — не показываем его плашку.
             if DeepLinkRouter.shared.isForeign(info) { completionHandler([]); return }
+            // Сообщение в чате, который открыт прямо сейчас (тот же заказ / открытая
+            // «Техподдержка»): баннер не нужен — чат сразу подтягивает новое.
+            let msgType = info["type"] as? String
+            if msgType == "order_chat" {
+                let raw = info["order_id"]
+                let oid = (raw as? String).flatMap { Int($0) } ?? raw as? Int
+                if let oid, let live = OrderChatViewModel.liveOnScreen, live.orderId == oid {
+                    live.pollNow()
+                    completionHandler([])
+                    return
+                }
+            }
+            if msgType == "support_message", ShopSupportViewModel.liveOnScreen != nil {
+                completionHandler([])
+                return
+            }
             // pos_cancel — тоже категория заказов, но это не новый заказ: без
             // «кассового» звонка, обычная плашка со звуком (ниже).
             if category == .newOrder && (info["type"] as? String) != "pos_cancel" {
@@ -143,9 +182,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        // tick() может идти до минуты (сессия), а у фонового push ~30 с: гонка с
+        // таймером 25 с, completionHandler — ровно один раз, проигравшая задача отменяется.
         Task { @MainActor in
-            await NewOrderPoller.shared.tick()
-            completionHandler(.newData)
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { await NewOrderPoller.shared.tick() }
+                group.addTask { _ = try? await Task.sleep(nanoseconds: 25_000_000_000) }
+                _ = await group.next()
+                // Ответ системе — сразу по первому результату: группа ещё ждёт отменённую задачу,
+                // а она может не отреагировать на отмену вовремя.
+                completionHandler(.newData)
+                group.cancelAll()
+            }
         }
     }
 }

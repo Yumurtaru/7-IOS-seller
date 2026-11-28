@@ -15,6 +15,8 @@ final class OrderChatViewModel: ObservableObject {
     @Published var isSending = false
 
     let orderId: Int
+    /// Чат, который сейчас на экране и в активном приложении (AppDelegate.willPresent: баннер не нужен).
+    static weak var liveOnScreen: OrderChatViewModel?
     /// А1437: ключи повтора отправки (ключ на текст: тот же текст после обрыва — тот же ключ,
     /// после ответа сервера ключ забывается, следующее сообщение — новое действие).
     private let sendKeys = IdempotencyKeys.form()
@@ -24,8 +26,12 @@ final class OrderChatViewModel: ObservableObject {
 
     init(orderId: Int) { self.orderId = orderId }
 
+    /// Push пришёл, пока чат открыт: забрать новое сразу, не дожидаясь опроса.
+    func pollNow() { Task { [weak self] in await self?.loadNew() } }
+
     func start() async {
         paused = false
+        Self.liveOnScreen = self
         state = .loading
         await loadInitial()
         // Экран закрыли, пока шла первая загрузка, — опрос не запускаем
@@ -62,13 +68,15 @@ final class OrderChatViewModel: ObservableObject {
     /// Вернулись в приложение с открытым чатом: сразу забираем новое и снова
     /// опрашиваем часто. До конца первой загрузки опрос запустит start().
     func resume() {
-        paused = false   // первая загрузка ещё идёт — опрос запустит start()
+        paused = false
+        Self.liveOnScreen = self   // первая загрузка ещё идёт — опрос запустит start()
         guard state != .idle, state != .loading else { return }
         startPolling(immediate: true)
     }
 
     func stop() {
         paused = true
+        if Self.liveOnScreen === self { Self.liveOnScreen = nil }
         pollTask?.cancel()
         pollTask = nil
     }

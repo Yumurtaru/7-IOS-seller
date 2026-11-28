@@ -101,7 +101,7 @@ final class PushManager: ObservableObject {
     /// Спросить разрешение. Окно iOS показывает ОДИН раз за установку:
     /// если пользователь уже ответил, вызов просто ничего не показывает.
     func requestAuthorization() {
-        (UIApplication.shared.delegate as? AppDelegate)?.requestPushAuth()
+        AppDelegate.askPushAuth()
     }
 
     /// Перечитать реальный статус у системы (после возврата из «Настроек»).
