@@ -324,6 +324,7 @@ struct CategoriesView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { sheet = .edit(c) }
+            .accessibilityAddTraits(.isButton)
             if row.depth == 0 {
                 Button { sheet = .create(parent: c.categoryId) } label: {
                     Image(systemName: "folder.badge.plus").frame(width: 32, height: 32)
@@ -340,6 +341,7 @@ struct CategoriesView: View {
             }
             .tint(c.isActive == false ? Brand.muted : Brand.green)
             .disabled(vm.busy)
+            .accessibilityLabel(c.isActive == false ? "Показать категорию" : "Скрыть категорию")
             if !(row.isFirst && row.isLast) {
                 moveButtons(row)
             }
@@ -380,12 +382,14 @@ struct CategoriesView: View {
                 Image(systemName: "chevron.up").frame(width: 32, height: 22)
             }
             .disabled(row.isFirst || vm.busy)
+            .accessibilityLabel("Выше")
             Button {
                 Task { await vm.move(row, up: false) }
             } label: {
                 Image(systemName: "chevron.down").frame(width: 32, height: 22)
             }
             .disabled(row.isLast || vm.busy)
+            .accessibilityLabel("Ниже")
         }
         .tint(Brand.accent)
     }

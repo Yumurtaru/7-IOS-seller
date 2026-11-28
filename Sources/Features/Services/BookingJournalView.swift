@@ -118,6 +118,7 @@ struct BookingJournalView: View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
                 Button { vm.shift(days: -1) } label: { Image(systemName: "chevron.left") }
+                    .accessibilityLabel("Предыдущий день")
                 Spacer()
                 Text(Self.dayFmt.string(from: vm.date))
                     .font(.subheadline.weight(.semibold))
@@ -128,6 +129,7 @@ struct BookingJournalView: View {
                     .disabled(vm.isToday)
                 Spacer()
                 Button { vm.shift(days: 1) } label: { Image(systemName: "chevron.right") }
+                    .accessibilityLabel("Следующий день")
             }
             .padding(.horizontal, 24)
             if let cols = vm.day?.columns, !cols.isEmpty {

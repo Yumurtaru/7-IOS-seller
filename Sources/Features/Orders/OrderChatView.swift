@@ -182,6 +182,7 @@ struct OrderChatView: View {
                     }
                     .disabled(vm.isSending || vm.draft.trimmingCharacters(in: .whitespaces).isEmpty
                               || draftLength > 1000)
+                    .accessibilityLabel("Отправить")
                 }
                 .padding(12)
                 .background(Brand.card)
@@ -238,6 +239,7 @@ struct OrderChatView: View {
                     Text(text)
                         .font(.subheadline)
                         .foregroundColor(mine ? .white : Brand.text)
+                        .accessibilityHint(mine ? "Ваше сообщение" : "Сообщение покупателя")
                 }
                 Text(DateFmt.short(msg.createdAt))
                     .font(.caption2)

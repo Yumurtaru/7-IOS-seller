@@ -683,6 +683,7 @@ struct ProductsView: View {
                 }
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(vm.selected.contains(product.productId) ? .isSelected : [])
         } else {
             HStack(spacing: 6) {
                 // Каждая кнопка строки — .borderless: иначе касание по строке

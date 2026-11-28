@@ -238,6 +238,7 @@ struct OrderDetailView: View {
                 } label: {
                     Image(systemName: "bubble.left.and.bubble.right")
                 }
+                .accessibilityLabel("Чат с покупателем")
             }
         }
         .sheet(isPresented: $showChat) {

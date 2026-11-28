@@ -169,12 +169,14 @@ struct LodgingCalendarView: View {
         VStack(spacing: 4) {
             HStack {
                 Button { vm.shift(-1) } label: { Image(systemName: "chevron.left") }
+                    .accessibilityLabel("Предыдущий месяц")
                 Spacer()
                 Text(LodgingFormat.monthTitle(vm.monthStart))
                     .font(.headline)
                     .foregroundColor(Brand.text)
                 Spacer()
                 Button { vm.shift(1) } label: { Image(systemName: "chevron.right") }
+                    .accessibilityLabel("Следующий месяц")
             }
             Text(title).font(.caption).foregroundColor(Brand.muted)
             if let base = vm.basePrice {

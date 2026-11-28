@@ -209,6 +209,7 @@ struct SlotsView: View {
                 Button {
                     vm.weekStart = Calendar.current.date(byAdding: .day, value: -7, to: vm.weekStart) ?? vm.weekStart
                 } label: { Image(systemName: "chevron.left") }
+                .accessibilityLabel("Предыдущая неделя")
                 Spacer()
                 Text(weekTitle)
                     .font(.subheadline.weight(.semibold))
@@ -217,6 +218,7 @@ struct SlotsView: View {
                 Button {
                     vm.weekStart = Calendar.current.date(byAdding: .day, value: 7, to: vm.weekStart) ?? vm.weekStart
                 } label: { Image(systemName: "chevron.right") }
+                .accessibilityLabel("Следующая неделя")
             }
             .padding(.horizontal, 24)
         }
