@@ -169,7 +169,7 @@ struct LossControlView: View {
                 await vm.review(key: target.key, status: "violation", note: note, report: false)
             }
         }
-        .alert("Отметить нормой \(bulkPending.count) операций?", isPresented: $bulkAsk) {
+        .alert("Отметить нормой " + RuPlural.count(bulkPending.count, "операцию", "операции", "операций") + "?", isPresented: $bulkAsk) {
             Button("Отметить") {
                 let keys = bulkPending
                 if !keys.isEmpty { Task { _ = await vm.review(keys: keys, status: "ok") } }

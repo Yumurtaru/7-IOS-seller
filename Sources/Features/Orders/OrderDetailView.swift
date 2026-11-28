@@ -367,7 +367,7 @@ struct OrderDetailView: View {
             InfoRow(label: "Оплата", value: PaymentLabels.type(o.paymentType))
             // паритет с Android: «нужна сдача с …» (payment_note, cart.php change_from) —
             // курьеру нужно знать заранее; раньше на iPhone не показывалось.
-            if let note = o.paymentNote, !note.isEmpty {
+            if ((o.paymentType ?? "").isEmpty || o.paymentType == "cash"), let note = o.paymentNote, !note.isEmpty {
                 InfoRow(label: "Сдача с", value: note)
             }
             // А60/П-23.8: строка адреса и квартира/подъезд/этаж/домофон — из
