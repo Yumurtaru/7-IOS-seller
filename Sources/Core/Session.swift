@@ -124,13 +124,20 @@ final class Session: ObservableObject {
 
     /// Профиль, права и тип организации прошлого запуска (из UserDefaults).
     private func loadPersisted() {
-        if let data = UserDefaults.standard.data(forKey: "seller_user"),
-           let u = try? JSONDecoder().decode(SellerUser.self, from: data) {
-            user = u
+        if let data = UserDefaults.standard.data(forKey: "seller_user") {
+            if let u = try? JSONDecoder().decode(SellerUser.self, from: data) {
+                user = u
+            } else {
+                // Битая запись (обрыв записи, старый формат) не должна лежать вечно — стираем, профиль придёт с сервера.
+                UserDefaults.standard.removeObject(forKey: "seller_user")
+            }
         }
-        if let data = UserDefaults.standard.data(forKey: "seller_permissions"),
-           let p = try? JSONDecoder().decode([String: Bool].self, from: data) {
-            permissions = p
+        if let data = UserDefaults.standard.data(forKey: "seller_permissions") {
+            if let p = try? JSONDecoder().decode([String: Bool].self, from: data) {
+                permissions = p
+            } else {
+                UserDefaults.standard.removeObject(forKey: "seller_permissions")
+            }
         }
         isOwner = permissions == nil
         // Тип организации прошлого запуска: без него до ответа /me тип был «shop»,

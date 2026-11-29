@@ -467,10 +467,12 @@ final class ShopSupportViewModel: ObservableObject {
         openingMessageId = message.id
         var name = att.displayName
             .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
             .replacingOccurrences(of: ":", with: "_")
             .replacingOccurrences(of: "..", with: "_")
         if !name.lowercased().hasSuffix(".pdf") { name += ".pdf" }
         let fileName = name
+        let messageId = message.id
         Task { [weak self] in
             var result: URL?
             var failText: String?
@@ -482,8 +484,10 @@ final class ShopSupportViewModel: ObservableObject {
                     let saved = await Task.detached(priority: .userInitiated) { () -> URL? in
                         let dir = FileManager.default.temporaryDirectory
                             .appendingPathComponent("support", isDirectory: true)
-                            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+                            // Одна папка на сообщение: повторное открытие заменяет файл, а не плодит копии.
+                            .appendingPathComponent("m\(messageId)", isDirectory: true)
                         do {
+                            try? FileManager.default.removeItem(at: dir)
                             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                             let dest = dir.appendingPathComponent(fileName)
                             try data.write(to: dest, options: .completeFileProtection)

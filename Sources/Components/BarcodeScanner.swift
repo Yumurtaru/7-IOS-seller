@@ -37,6 +37,9 @@ enum BarcodeTorch {
 final class BarcodeScannerViewController: UIViewController, DataScannerViewControllerDelegate, AVCaptureMetadataOutputObjectsDelegate {
     /// Вызывается один раз, когда код подтверждён (главный поток).
     var onResult: ((BarcodeScanResult) -> Void)?
+    /// Подсказка для экрана: код отвергнут (неверная контрольная цифра, не GS1) или камера не запустилась.
+    var onNotice: ((String) -> Void)?
+    private var lastRejectNotice: TimeInterval = 0
 
     private var confirmer = BarcodeLogic.Confirmer()
     private var finished = false
@@ -186,9 +189,16 @@ final class BarcodeScannerViewController: UIViewController, DataScannerViewContr
     // ── AVFoundation (запасной путь) ─────────────────────────────────────────
     private func startCapture() {
         guard let device = AVCaptureDevice.default(for: .video),
-              let input = try? AVCaptureDeviceInput(device: device) else { return }
+              let input = try? AVCaptureDeviceInput(device: device) else {
+            // Камеру занял другой экран или приложение — раньше оставался чёрный экран без объяснений.
+            onNotice?("Не удалось включить камеру. Закройте другие приложения, которые ею пользуются, и откройте сканер снова.")
+            return
+        }
         let newSession = AVCaptureSession()
-        guard newSession.canAddInput(input) else { return }
+        guard newSession.canAddInput(input) else {
+            onNotice?("Не удалось включить камеру. Закройте другие приложения, которые ею пользуются, и откройте сканер снова.")
+            return
+        }
         newSession.addInput(input)
         let output = AVCaptureMetadataOutput()
         guard newSession.canAddOutput(output) else { return }
@@ -233,7 +243,16 @@ final class BarcodeScannerViewController: UIViewController, DataScannerViewContr
     // ── Общее ────────────────────────────────────────────────────────────────
     private func feed(raw: String, kind: BarcodeKind) {
         if finished { return }
-        guard let result = BarcodeLogic.normalize(raw, kind: kind) else { return }
+        guard let result = BarcodeLogic.normalize(raw, kind: kind) else {
+            // Раньше отвергнутый код молча игнорировался: человек не понимал, почему сканер «молчит».
+            // Не чаще раза в 3 с, чтобы подсказка не мигала на каждом кадре.
+            let now = ProcessInfo.processInfo.systemUptime
+            if !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && now - lastRejectNotice > 3 {
+                lastRejectNotice = now
+                onNotice?("Код прочитан с ошибкой или не подходит. Наведите камеру ещё раз.")
+            }
+            return
+        }
         guard confirmer.accept(result.value, kind: kind, now: ProcessInfo.processInfo.systemUptime) else { return }
         finished = true
         onResult?(result)
@@ -243,15 +262,18 @@ final class BarcodeScannerViewController: UIViewController, DataScannerViewContr
 /// Обёртка для SwiftUI.
 struct BarcodeScannerRepresentable: UIViewControllerRepresentable {
     let onResult: (BarcodeScanResult) -> Void
+    var onNotice: ((String) -> Void)? = nil
 
     func makeUIViewController(context: Context) -> BarcodeScannerViewController {
         let vc = BarcodeScannerViewController()
         vc.onResult = onResult
+        vc.onNotice = onNotice
         return vc
     }
 
     func updateUIViewController(_ vc: BarcodeScannerViewController, context: Context) {
         vc.onResult = onResult
+        vc.onNotice = onNotice
     }
 }
 
@@ -298,6 +320,7 @@ struct BarcodeScannerScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = BarcodeScannerModel()
+    @State private var notice: String?
 
     var body: some View {
         ZStack {
@@ -349,7 +372,7 @@ struct BarcodeScannerScreen: View {
         case .checking:
             ProgressView().progressViewStyle(CircularProgressViewStyle(tint: .white))
         case .ready:
-            BarcodeScannerRepresentable(onResult: handle)
+            BarcodeScannerRepresentable(onResult: handle, onNotice: showNotice)
                 .ignoresSafeArea()
             viewfinder
         case .denied:
@@ -378,7 +401,8 @@ struct BarcodeScannerScreen: View {
             RoundedRectangle(cornerRadius: 16)
                 .stroke(Color.white, lineWidth: 3)
                 .frame(width: 280, height: 180)
-            Text("Наведите камеру на штрихкод")
+            Text(notice ?? "Наведите камеру на штрихкод")
+                .multilineTextAlignment(.center)
                 .font(.subheadline.weight(.semibold))
                 .foregroundColor(.white)
                 .padding(.horizontal, 14)
@@ -386,6 +410,17 @@ struct BarcodeScannerScreen: View {
                 .background(Color.black.opacity(0.5), in: Capsule())
         }
         .allowsHitTesting(false)
+    }
+
+    /// Подсказка вместо «Наведите камеру…» на 3 секунды.
+    private func showNotice(_ text: String) {
+        notice = text
+        // Сбой камеры — постоянная причина: подсказку не убираем, иначе снова «чёрный экран с обычной подписью».
+        if text.hasPrefix("Не удалось включить камеру") { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if notice == text { notice = nil }
+        }
     }
 
     private func handle(_ result: BarcodeScanResult) {
