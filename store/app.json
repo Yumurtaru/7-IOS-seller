@@ -3,5 +3,9 @@
   "bundle_id": "ru.marketplace.business",
   "locale": "ru",
   "gate": "update",
-  "demo_account_required": true
+  "demo_account_required": true,
+  "age_rating": {
+    "datingAndRelationships": false,
+    "sharedLocation": false
+  }
 }
