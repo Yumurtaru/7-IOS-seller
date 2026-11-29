@@ -244,9 +244,16 @@ struct OrderChatView: View {
                     }
                 }
                 if let text = msg.message, !text.isEmpty {
-                    Text(text)
+                    Text(ChatLinks.attributed(text))
                         .font(.subheadline)
                         .foregroundColor(mine ? .white : Brand.text)
+                        .tint(mine ? .white : Brand.accent)
+                        .environment(\.openURL, OpenURLAction { url in
+                            // Только http/https/tel; открытие без await-ловушки Xcode 26.
+                            guard ["http", "https", "tel"].contains(url.scheme?.lowercased() ?? "") else { return .discarded }
+                            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                            return .handled
+                        })
                         .accessibilityHint(mine ? "Ваше сообщение" : "Сообщение покупателя")
                 }
                 Text(DateFmt.short(msg.createdAt))

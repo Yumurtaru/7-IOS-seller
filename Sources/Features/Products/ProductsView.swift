@@ -317,6 +317,7 @@ final class ProductsViewModel: ObservableObject {
         defer { bulkBusy = false }
         actionError = nil
         do {
+            let total = selected.count
             let ack = try await API.shared.bulkProducts(ids: Array(selected), action: action, value: value)
             selecting = false
             selected = []
@@ -325,7 +326,12 @@ final class ProductsViewModel: ObservableObject {
             // молча терялось, и товары оставались в списке без объяснения.
             // ВВ (А819): «Показать» пропустило скрытые модератором — текст сервера (message) дословно;
             // список уже перечитан, эти товары остаются скрытыми.
-            if let msg = Bb.bulkNotice(message: ack.message, blocked: ack.moderationBlocked) { actionError = msg }
+            if let msg = Bb.bulkNotice(message: ack.message, blocked: ack.moderationBlocked) {
+                actionError = msg
+            } else if let n = ack.affected, n < total {
+                // Волна 61 (SI-2): сервер затронул не все выбранные — итог «изменено N из M».
+                actionError = "Изменено \(n) из \(total)"
+            }
         } catch {
             actionError = error.localizedDescription
         }
