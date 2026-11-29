@@ -295,19 +295,28 @@ final class DeepLinkRouter: ObservableObject {
         }
     }
 
+    /// 80-SI-1: id из ссылки — только ASCII-цифры, 1…9 цифр, > 0. «0», «-5», «+7», «12abc»
+    /// и пустое раньше проходили через Int.init (или давали 0/отрицательное) и уходили на сервер.
+    nonisolated static func linkId(_ s: String?) -> Int? {
+        guard let t = s, !t.isEmpty, t.count <= 9,
+              t.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }),
+              let n = Int(t), n > 0 else { return nil }
+        return n
+    }
+
     /// Custom scheme: yumurta-business://orders/123, yumurta-business://returns/5
     func handle(url: URL) {
         guard Session.shared.isLoggedIn else { return }   // как и push: без входа не копим переход
         let parts = url.pathComponents.filter { $0 != "/" }
         let host = url.host ?? parts.first ?? ""
         let idPart = host == url.host ? parts.first : (parts.count > 1 ? parts[1] : nil)
-        switch host {
+        switch host.lowercased() {
         case "orders":
             requestedTab = "orders"
-            openOrderId = idPart.flatMap(Int.init)
+            openOrderId = Self.linkId(idPart)
         case "returns":
             requestedTab = "more"
-            openReturnId = idPart.flatMap(Int.init)
+            openReturnId = Self.linkId(idPart)
         case "wallet":
             requestedTab = "wallet"
         default:

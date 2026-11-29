@@ -13,6 +13,29 @@ import UIKit
 //  Токены — в Keychain. 401 → single-flight refresh через actor → 1 повтор → logout.
 // ============================================================================
 
+/// 82-SI-2: Retry-After последнего ответа 429 (целые секунды), чтобы в тексте «подождите N с»
+/// стояло число сервера. Живёт минуту; дата HTTP и мусор игнорируются.
+final class RetryAfterNote: @unchecked Sendable {
+    static let shared = RetryAfterNote()
+    private let lock = NSLock()
+    private var secs = 0
+    private var at = Date.distantPast
+
+    func note(_ resp: URLResponse?) {
+        guard let http = resp as? HTTPURLResponse,
+              let raw = http.value(forHTTPHeaderField: "Retry-After")?.trimmingCharacters(in: .whitespaces),
+              let n = Int(raw), n > 0 else { return }
+        lock.lock(); defer { lock.unlock() }
+        secs = min(n, 3600); at = Date()
+    }
+
+    func seconds() -> Int? {
+        lock.lock(); defer { lock.unlock() }
+        guard secs > 0, Date().timeIntervalSince(at) < 60 else { return nil }
+        return secs
+    }
+}
+
 enum APIError: LocalizedError {
     case server(String)   // ошибка уровня приложения (ok=false) — показываем текст сервера
     case http(Int)        // HTTP-статус ошибки без текста
@@ -25,7 +48,9 @@ enum APIError: LocalizedError {
         switch self {
         case .server(let m): return m
         // Сбой сервера без текста — подсказываем, что можно повторить (набранное не теряется).
-        case .http(let c):   return "Ошибка сервера (\(c)) — попробуйте ещё раз через минуту"
+        // 81/82-SI-1: без кода и технических деталей — человеку важно «временно недоступен».
+        case .http(let c):   return c >= 500 ? "Сервер временно недоступен — попробуйте ещё раз через минуту"
+                                         : "Ошибка сервера (\(c)) — попробуйте ещё раз через минуту"
         case .network:       return "Нет соединения с интернетом"
         // Без сети запрос ждёт связь (waitsForConnectivity) и кончается таймаутом —
         // подсказываем про интернет, а не только «время вышло».
@@ -459,9 +484,12 @@ final class API {
         case 409: return "Данные уже изменились — обновите экран"
         case 413: return "Файл слишком большой — выберите файл поменьше"
         case 422: return "Проверьте правильность заполнения"
-        case 429: return "Слишком много запросов — подождите минуту и повторите"
+        // 82-SI-2: Retry-After последнего 429 (если был) — «подождите N с».
+        case 429:
+            if let n = RetryAfterNote.shared.seconds() { return "Слишком много попыток — подождите \(n) с и повторите" }
+            return "Слишком много запросов — подождите минуту и повторите"
         // М1: сбой сервера — подсказываем повтор; вместо голого «Ошибка 400» — понятная фраза.
-        case 500...: return "Ошибка сервера (\(code)) — попробуйте ещё раз через минуту"
+        case 500...: return "Сервер временно недоступен — попробуйте ещё раз через минуту"
         default:  return "Запрос не выполнен (код \(code)) — попробуйте ещё раз"
         }
     }
@@ -652,6 +680,7 @@ final class API {
             throw APIError.network
         }
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 429 { RetryAfterNote.shared.note(resp) }
         if status == 401 {
             if !isRetryAfterRefresh {
                 switch await refresher.refresh(base: API.base) {
@@ -1262,6 +1291,7 @@ final class API {
         }
 
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 429 { RetryAfterNote.shared.note(resp) }
         // 429/503 с Retry-After на безопасном GET: ждём указанную сервером паузу (1…5 с: внешний цикл send() повторяет 503 ещё раз)
         // и повторяем один раз. Запись (POST/PUT/DELETE) сама не повторяется.
         if (status == 429 || status == 503), !isRetryAfterPause, (req.httpMethod ?? "GET") == "GET",
