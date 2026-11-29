@@ -415,7 +415,8 @@ struct PoolCallCard: View {
                         }
                         .foregroundColor(Brand.green)
                     }
-                    if let eta = c.etaMinutes, call.isLive {
+                    // Отрицательный/нулевой расчёт (курьер задерживается) — «~-3 мин» не показываем.
+                    if let eta = c.etaMinutes, eta > 0, call.isLive {
                         Text("~\(eta) мин").font(.caption).foregroundColor(Brand.muted)
                     }
                 }
