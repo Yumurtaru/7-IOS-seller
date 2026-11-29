@@ -52,6 +52,7 @@ final class BulkEditModel: ObservableObject {
     func runPreview(canPrice: Bool, canStock: Bool) async {
         guard !busy else { return }
         error = nil
+        toast = nil
         guard let c = changes(canPrice: canPrice, canStock: canStock) else { return }
         busy = true
         defer { busy = false }
@@ -65,6 +66,7 @@ final class BulkEditModel: ObservableObject {
     func runApply(canPrice: Bool, canStock: Bool) async {
         guard !busy else { return }
         error = nil
+        toast = nil
         guard let c = changes(canPrice: canPrice, canStock: canStock) else { return }
         let sig = BulkEditLogic.fingerprint(ids: ids, changes: c)
         if applyKey == nil || applyPrint != sig {
@@ -91,6 +93,7 @@ final class BulkEditModel: ObservableObject {
     func runUndo(batchId: Int, fromHistory: Bool) async {
         guard !busy else { return }
         error = nil
+        toast = nil
         busy = true
         defer { busy = false }
         do {

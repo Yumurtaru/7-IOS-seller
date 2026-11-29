@@ -252,6 +252,11 @@ struct PoolView: View {
             else if tab == .calls && callsVM.onFirstPage { Task { await callsVM.load(silent: true) } }
         }
         .task(id: callsPollKey) { await pollCalls() }
+        // Тост «Приём денег записан» / ошибка расчёта не переезжают на другую вкладку и обратно.
+        .onChange(of: tab) { _ in
+            moneyVM.notice = nil
+            moneyVM.error = nil
+        }
     }
 
     // ── Вызовы ───────────────────────────────────────────────────────────────

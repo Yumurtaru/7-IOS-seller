@@ -309,7 +309,14 @@ struct DocItemDraft: Identifiable {
     var barcode: String? = nil
     var expiresAt: String? = nil
 
-    var amount: Decimal { qty * price }
+    /// Сумма строки — до копейки, half-up, как сервер (ROUND(price * qty, 2)): итог документа
+    /// на экране = сумме показанных строк, а не округлённой суммой неокруглённых.
+    var amount: Decimal {
+        var raw = qty * price
+        var line = Decimal()
+        NSDecimalRound(&line, &raw, 2, .plain)
+        return line
+    }
 
     var payload: [String: Any] {
         var out: [String: Any] = [
