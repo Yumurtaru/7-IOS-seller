@@ -180,7 +180,7 @@ enum ImpLogic {
         case cancelled: return "Отменён"
         case failed: return "Ошибка"
         case rolledBack: return "Откатан"
-        default: return ""
+        default: return status ?? ""   // новый статус сервера — как есть, не пустотой
         }
     }
 

@@ -12,6 +12,9 @@ final class ReportsViewModel: ObservableObject {
     /// Номер последнего запроса: ответ на прежний фильтр/период, пришедший
     /// позже нового, раньше перетирал экран данными не того фильтра.
     private var loadGen = 0
+    /// П19: период, за который лежат данные на экране. Сбой загрузки нового периода не должен
+    /// оставлять цифры прежнего под выбранным чипом.
+    private var loadedPeriod: String?
     @Published var period = "30days" {
         didSet { if period != oldValue { Task { await load() } } }
     }
@@ -24,11 +27,13 @@ final class ReportsViewModel: ObservableObject {
             let fresh = try await API.shared.reports(period: period)
             guard myGen == loadGen else { return }
             data = fresh
+            loadedPeriod = period
             state = .loaded
         } catch is CancellationError {
             if myGen == loadGen && state == .loading { state = .idle }   // отмена: спиннер не должен висеть
         } catch {
             guard myGen == loadGen else { return }
+            if loadedPeriod != period { data = nil }
             state = .failed(error.localizedDescription)
         }
     }

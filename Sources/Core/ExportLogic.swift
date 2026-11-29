@@ -185,7 +185,7 @@ enum ExpLogic {
         case "failed": return "Ошибка"
         case "cancelled": return "Отменено"
         case "expired": return "Срок хранения истёк"
-        default: return ""
+        default: return status ?? ""   // новый статус сервера — показываем как есть, не пустотой
         }
     }
 

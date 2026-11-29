@@ -131,6 +131,15 @@ final class ShopSettingsViewModel: ObservableObject {
             let v = (now[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return v.isEmpty && !(loadedMain[key] ?? "").isEmpty
         }
+        // Пределы сервера (А1139): иначе 422 «Не длиннее N символов». Слова те же.
+        let limits: [(String, Int)] = [("name", 190), ("address", 255), ("phone", 20), ("email", 190), ("inn", 15)]
+        for (key, maxLen) in limits {
+            let v = (now[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if v.unicodeScalars.count > maxLen {
+                error = "\(labels[key] ?? key): не длиннее \(maxLen) символов"
+                return
+            }
+        }
         let before = loadedMain
         // П-27.6: стёртые поля (кроме названия) уходят списком clear — новый
         // сервер их очищает и отвечает cleared:[…]. Старый сервер cleared не

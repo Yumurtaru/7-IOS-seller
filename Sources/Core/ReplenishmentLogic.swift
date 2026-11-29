@@ -63,6 +63,17 @@ struct ReplPendingOrders: Codable, Equatable {
     var exclude: [String]
 }
 
+/// 25-SI-2: недостающий exclude (запись прошлой версии) не делает запись нечитаемой; ключ и период обязательны.
+extension ReplPendingOrders {
+    enum CodingKeys: String, CodingKey { case key, horizon, exclude }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        horizon = try c.decode(String.self, forKey: .horizon)   // без периода тело неполное — запись не читаем
+        exclude = (try? c.decode([String].self, forKey: .exclude)) ?? []
+    }
+}
+
 enum ReplPendingStore {
     private static let prefix = "repl_orders_pending_"
 

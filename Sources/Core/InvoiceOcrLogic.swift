@@ -132,7 +132,7 @@ enum OcrLogic {
         case "done": return "Готово"
         case "failed": return "Ошибка"
         case "cancelled": return "Отменено"
-        default: return job.statusLabel ?? ""
+        default: return job.statusLabel ?? job.status ?? ""
         }
     }
 

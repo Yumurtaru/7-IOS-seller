@@ -427,6 +427,9 @@ final class ProductEditViewModel: ObservableObject {
         defer { isSaving = false }
         let art = article.trimmingCharacters(in: .whitespacesAndNewlines)
         let bc = barcode.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Предел сервера (А319): артикул и штрихкод — не длиннее 64 знаков (кодовые точки), иначе 422.
+        if art.unicodeScalars.count > 64 { error = "Артикул — не длиннее 64 знаков"; return false }
+        if bc.unicodeScalars.count > 64 { error = "Штрихкод — не длиннее 64 знаков"; return false }
         var fields: [String: Any?] = [
             "name": n,
             "description": descriptionText.isEmpty ? nil : descriptionText,

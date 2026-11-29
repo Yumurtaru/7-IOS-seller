@@ -122,7 +122,7 @@ final class PushManager: ObservableObject {
     /// если разрешение однажды отклонили: повторно окно система не покажет.
     func openSystemSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-        UIApplication.shared.open(url)
+        UIApplication.shared.open(url, options: [:], completionHandler: nil)
     }
 
     /// Отправить токен на бэкенд (только если вошли и токен получен).

@@ -273,7 +273,7 @@ enum OrderStatuses {
             case "service": return "Выполнена"
             default:        return "Собран"
             }
-        case "in_delivery": return "Передать в доставку"
+        case "in_delivery": return "Передать курьеру"
         // Паритет с Android: кнопка — глагол. «Выполнен» у услуг шло сразу после
         // кнопки «Выполнена» (ready) — две почти одинаковые кнопки подряд.
         case "done": return "Завершить"

@@ -403,7 +403,7 @@ final class ShopSupportViewModel: ObservableObject {
     func attachPdf(_ result: Result<[URL], Error>) {
         switch result {
         case .failure(let error):
-            fileError = error.localizedDescription
+            fileError = "Не удалось выбрать файл: " + API.userText(error)
         case .success(let urls):
             guard let url = urls.first else { return }
             guard url.pathExtension.lowercased() == "pdf" else {
@@ -441,7 +441,7 @@ final class ShopSupportViewModel: ObservableObject {
                     if error is ShopSupportFileTooLarge {
                         self.fileError = "Файл больше " + Self.mbText(limit)
                     } else {
-                        self.fileError = "Не удалось прочитать файл: " + error.localizedDescription
+                        self.fileError = "Не удалось прочитать файл: " + API.userText(error)
                     }
                 }
             }
@@ -454,7 +454,7 @@ final class ShopSupportViewModel: ObservableObject {
 
     static func mbText(_ bytes: Int) -> String {
         let mb = Double(bytes) / 1_048_576
-        return mb >= 10 ? "\(Int(mb.rounded())) МБ" : String(format: "%.1f МБ", mb)
+        return mb >= 10 ? "\(Int(mb.rounded())) МБ" : String(format: "%.1f", mb).replacingOccurrences(of: ".", with: ",") + " МБ"
     }
 
     // ── Просмотр PDF ─────────────────────────────────────────────────────────

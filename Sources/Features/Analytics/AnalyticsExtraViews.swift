@@ -173,7 +173,11 @@ struct AbcAnalysisView: View {
                    emptyIcon: "square.grid.3x3",
                    emptyTitle: vm.unavailable ? AnalyticsExtraText.unavailable : "Нет продаж за период",
                    retry: { Task { await reload() } })
-        .onChange(of: period) { _ in Task { await reload() } }
+        .onChange(of: period) { _ in
+            // П19: цифры прежнего периода не держим под новым чипом (при сбое сети они выглядели бы его итогом).
+            vm.data = nil
+            Task { await reload() }
+        }
         .task { if vm.state != .loaded { await reload() } }
     }
 

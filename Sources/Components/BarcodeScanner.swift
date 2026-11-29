@@ -396,7 +396,7 @@ struct BarcodeScannerScreen: View {
 
     private func openSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) {
-            UIApplication.shared.open(url)
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
         }
     }
 }

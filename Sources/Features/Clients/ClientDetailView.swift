@@ -199,7 +199,7 @@ struct ClientDetailView: View {
                 if let phone = d.phone, !phone.isEmpty {
                     Button {
                         let clean = phone.filter { "+0123456789".contains($0) }
-                        if let url = URL(string: "tel://\(clean)") { UIApplication.shared.open(url) }
+                        if let url = URL(string: "tel://\(clean)") { UIApplication.shared.open(url, options: [:], completionHandler: nil) }
                     } label: {
                         Label(phone, systemImage: "phone.fill").font(.subheadline)
                     }

@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import AVFoundation
 
 /// Сжатие фото перед аплоадом: длинная сторона ≤ 1600 px, JPEG 0.8 —
 /// разумный размер для reg.ru shared-хостинга и мобильной сети.
@@ -67,8 +68,61 @@ struct PhotoLibraryPicker: UIViewControllerRepresentable {
     }
 }
 
-/// Съёмка с камеры.
-struct CameraPicker: UIViewControllerRepresentable {
+/// Съёмка с камеры. Если доступ к камере запрещён (отказ, «Экранное время», отозвали в «Настройках»),
+/// вместо чёрного экрана — понятный текст и «Открыть настройки»; после возврата статус перечитывается.
+struct CameraPicker: View {
+    let onPick: (UIImage) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var status = AVCaptureDevice.authorizationStatus(for: .video)
+
+    private var blocked: Bool {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else { return false }
+        return status == .denied || status == .restricted
+    }
+
+    var body: some View {
+        Group {
+            if blocked {
+                deniedView
+            } else {
+                CameraPickerController(onPick: onPick)
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { status = AVCaptureDevice.authorizationStatus(for: .video) }
+        }
+    }
+
+    private var deniedView: some View {
+        VStack(spacing: 16) {
+            Text(status == .restricted
+                 ? "Камера ограничена на этом устройстве (например, «Экранным временем»). Добавьте фото из галереи."
+                 : "Нет доступа к камере. Разрешите камеру в настройках iPhone, чтобы снимать фото.")
+                .font(.body)
+                .foregroundColor(Brand.text)
+                .multilineTextAlignment(.center)
+            if status != .restricted {
+                Button("Открыть настройки") { openSettings() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Brand.accent)
+            }
+            Button("Закрыть") { dismiss() }
+                .foregroundColor(Brand.muted)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Brand.bg.ignoresSafeArea())
+    }
+
+    private func openSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+        }
+    }
+}
+
+struct CameraPickerController: UIViewControllerRepresentable {
     let onPick: (UIImage) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -87,8 +141,8 @@ struct CameraPicker: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let parent: CameraPicker
-        init(_ parent: CameraPicker) { self.parent = parent }
+        let parent: CameraPickerController
+        init(_ parent: CameraPickerController) { self.parent = parent }
 
         func imagePickerController(_ picker: UIImagePickerController,
                                    didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {

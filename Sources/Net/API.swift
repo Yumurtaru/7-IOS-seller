@@ -589,6 +589,25 @@ final class API {
         return e.status == 405 || e.code == "method_not_allowed" || e.code == "no_route"
     }
 
+    /// 24-SI-1: текст ошибки для человека. Свои ошибки (APIError и т.п.) уже по-русски;
+    /// системные (URLError, ошибки чтения файла, разбора) приходят английскими
+    /// («The Internet connection appears to be offline», «The file couldn't be opened»).
+    static func userText(_ error: Error) -> String {
+        if error is APIError || error is APIDetailedError || error is IdempotencyError { return error.localizedDescription }
+        if let u = error as? URLError {
+            switch u.code {
+            case .timedOut: return APIError.timeout.localizedDescription
+            default: return APIError.network.localizedDescription
+            }
+        }
+        if error is DecodingError { return APIError.decoding.localizedDescription }
+        let ns = error as NSError
+        if ns.domain == NSCocoaErrorDomain || ns.domain == NSPOSIXErrorDomain {
+            return "файл недоступен или повреждён"
+        }
+        return error.localizedDescription
+    }
+
     func delete<T: Decodable>(_ path: String, as type: T.Type) async throws -> T {
         try await send(makeRequest("DELETE", path), as: type)
     }

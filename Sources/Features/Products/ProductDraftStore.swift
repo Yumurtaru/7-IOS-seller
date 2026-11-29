@@ -51,10 +51,52 @@ struct ProductDraft: Codable, Equatable {
     }
 }
 
+/// 25-SI-1: толерантное чтение. Синтезированный init(from:) требует КАЖДЫЙ ключ, даже у полей
+/// со значением по умолчанию: черновик, сохранённый прошлой версией (без нового поля или с другим
+/// типом значения), не читался бы и набранный товар пропадал. Теперь недостающее или не того типа
+/// поле берёт значение по умолчанию, остальное сохраняется. Формат записи не меняется.
+extension ProductDraft {
+    enum CodingKeys: String, CodingKey {
+        case name, descriptionText, categoryId, type, price, priceOld, unit, weight, article, barcode
+        case tags, allergens, calories, proteins, fats, carbs, status, isAvailable, isMarked
+        case tiers, receiptName, maybeSent, savedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func str(_ k: CodingKeys, _ def: String) -> String { (try? c.decode(String.self, forKey: k)) ?? def }
+        func flag(_ k: CodingKeys, _ def: Bool) -> Bool { (try? c.decode(Bool.self, forKey: k)) ?? def }
+        name = str(.name, ""); descriptionText = str(.descriptionText, "")
+        categoryId = try? c.decode(Int.self, forKey: .categoryId)
+        type = str(.type, "product"); price = str(.price, ""); priceOld = str(.priceOld, "")
+        unit = str(.unit, ""); weight = str(.weight, ""); article = str(.article, ""); barcode = str(.barcode, "")
+        tags = (try? c.decode([String].self, forKey: .tags)) ?? []
+        allergens = (try? c.decode([String].self, forKey: .allergens)) ?? []
+        calories = str(.calories, ""); proteins = str(.proteins, ""); fats = str(.fats, ""); carbs = str(.carbs, "")
+        status = str(.status, "active")
+        isAvailable = flag(.isAvailable, true); isMarked = flag(.isMarked, false)
+        tiers = try? c.decode([DraftTier].self, forKey: .tiers)
+        receiptName = try? c.decode(String.self, forKey: .receiptName)
+        maybeSent = flag(.maybeSent, false)
+        savedAt = (try? c.decode(Date.self, forKey: .savedAt)) ?? Date()
+    }
+}
+
 /// Строка оптовой ступени в черновике (текст как ввёл продавец).
 struct DraftTier: Codable, Equatable {
     var qty = ""
     var price = ""
+}
+
+extension DraftTier {
+    enum CodingKeys: String, CodingKey { case qty, price }
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        qty = (try? c.decode(String.self, forKey: .qty)) ?? ""
+        price = (try? c.decode(String.self, forKey: .price)) ?? ""
+    }
 }
 
 @MainActor
@@ -75,7 +117,11 @@ enum ProductDraftStore {
 
     static func load(key: String?) -> ProductDraft? {
         guard let k = key, let data = UserDefaults.standard.data(forKey: k),
-              let d = try? JSONDecoder().decode(ProductDraft.self, from: data) else { return nil }
+              let d = try? JSONDecoder().decode(ProductDraft.self, from: data) else {
+            // Обрезанная/нечитаемая запись: стираем, чтобы не лежала вечно.
+            if let k = key, UserDefaults.standard.data(forKey: k) != nil { UserDefaults.standard.removeObject(forKey: k) }
+            return nil
+        }
         guard Date().timeIntervalSince(d.savedAt) < maxAge, d.hasContent else {
             UserDefaults.standard.removeObject(forKey: k)
             return nil

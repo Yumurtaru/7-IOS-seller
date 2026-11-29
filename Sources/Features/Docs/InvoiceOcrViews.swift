@@ -259,7 +259,7 @@ final class OcrHomeViewModel: ObservableObject {
     func addPdf(_ result: Result<[URL], Error>) {
         switch result {
         case .failure(let e):
-            error = e.localizedDescription
+            error = "Не удалось выбрать файл: " + API.userText(e)
         case .success(let urls):
             guard let url = urls.first else { return }
             guard url.pathExtension.lowercased() == "pdf" else {
@@ -290,7 +290,7 @@ final class OcrHomeViewModel: ObservableObject {
                     else { attachments.append(OcrAttachment(name: name, mime: "application/pdf", data: data, isPdf: true)) }
                 case .failure(let e):
                     if e is OcrFileTooLarge { error = OcrLogic.fileTooBig(limit) }
-                    else { error = "Не удалось прочитать файл: " + e.localizedDescription }
+                    else { error = "Не удалось прочитать файл: " + API.userText(e) }
                 }
             }
         }

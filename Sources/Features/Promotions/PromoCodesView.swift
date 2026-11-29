@@ -257,6 +257,8 @@ private struct PromoCodeCreateSheet: View {
     /// Почему «Создать» серая. Раньше кнопка гасла молча (скидка 150 %, лимит 0,
     /// «1,5,0» в сумме) — казалось, что она не работает. Пустые поля не ругаем.
     private var blockReason: String? {
+        // Предел сервера (А1137): код — не длиннее 50 символов.
+        if code.trimmingCharacters(in: .whitespaces).unicodeScalars.count > 50 { return "Код — не длиннее 50 символов" }
         let value = valueText.trimmingCharacters(in: .whitespaces)
         if type != "free_delivery" && !value.isEmpty && !valueOK {
             return type == "percent" ? "Скидка — число больше 0 и не больше 100 %" : "Скидка — число больше 0, например 300"
@@ -333,7 +335,8 @@ private struct PromoCodeCreateSheet: View {
                               // У «Бесплатной доставки» поля суммы нет — не требуем его.
                               || !valueOK
                               || (!minOrderText.trimmingCharacters(in: .whitespaces).isEmpty && Money.strict(minOrderText) == nil)
-                              || !maxUsesOK)
+                              || !maxUsesOK
+                              || code.trimmingCharacters(in: .whitespaces).unicodeScalars.count > 50)
                 }
             }
         }

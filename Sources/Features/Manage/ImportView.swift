@@ -585,11 +585,11 @@ struct ImportView: View {
                     }
                     await vm.load(filename: name, mime: mime, data: data)
                 case .failure(let error):
-                    vm.error = "Не удалось прочитать файл: " + error.localizedDescription
+                    vm.error = "Не удалось прочитать файл: " + API.userText(error)
                 }
             }
         case .failure(let error):
-            vm.error = error.localizedDescription
+            vm.error = "Не удалось выбрать файл: " + API.userText(error)
         }
     }
 }
