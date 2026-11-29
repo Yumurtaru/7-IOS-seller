@@ -1011,7 +1011,7 @@ struct InvoiceOcrReviewView: View {
                 }
             }
             if canEdit {
-                HStack(spacing: 14) {
+                WrapHStack(spacing: 14) {
                     Button("Править") { sheet = .line(line.id) }
                     if (line.map?.check ?? false) && !skipped && OcrLogic.canConfirmUnit(line.map) {
                         Button("Подтвердить единицу") { Task { await vm.confirmUnit(line) } }

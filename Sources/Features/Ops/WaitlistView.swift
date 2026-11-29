@@ -198,7 +198,7 @@ struct ReservationsView: View {
                         let canCancel = Session.shared.can("orders.cancel")
                         if (r.status == "new" || r.status == "pending" || r.status == "confirmed")
                             && (canStatus || canCancel) {
-                            HStack(spacing: 8) {
+                            WrapHStack(spacing: 8) {
                                 if r.status != "confirmed" {
                                     if canStatus { actionButton("Подтвердить", .green, r, "confirmed") }
                                 }

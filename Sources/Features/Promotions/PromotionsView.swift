@@ -189,7 +189,7 @@ struct PromotionRow: View {
                 Text(periodText)
                     .font(.caption2).foregroundColor(Brand.muted)
             }
-            HStack(spacing: 12) {
+            WrapHStack(spacing: 12) {
                 Button("Изменить", action: onEdit)
                     .font(.footnote.weight(.semibold))
                     .buttonStyle(.bordered)

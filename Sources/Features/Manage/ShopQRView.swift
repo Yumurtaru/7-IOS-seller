@@ -55,6 +55,7 @@ final class ShopQRViewModel: ObservableObject {
 struct ShopQRView: View {
     @EnvironmentObject private var session: Session
     @StateObject private var vm = ShopQRViewModel()
+    @State private var linkCopied = false
 
     var body: some View {
         Form {
@@ -105,8 +106,11 @@ struct ShopQRView: View {
                 if let url = session.shopPublicUrl {
                     Button {
                         UIPasteboard.general.string = url
+                        linkCopied = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { linkCopied = false }
                     } label: {
-                        Label("Скопировать ссылку на витрину", systemImage: "link")
+                        Label(linkCopied ? "Скопировано" : "Скопировать ссылку на витрину",
+                              systemImage: linkCopied ? "checkmark.circle.fill" : "link")
                     }
                     .foregroundColor(Brand.text)
                 }

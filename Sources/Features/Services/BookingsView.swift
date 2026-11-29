@@ -292,7 +292,7 @@ struct BookingRow: View {
         let canStatus = Session.shared.can("orders.status")
         let canCancel = Session.shared.can("orders.cancel")
         if s == "new" || s == "accepted" {
-            HStack(spacing: 8) {
+            WrapHStack(spacing: 8) {
                 if s == "new" && canStatus {
                     smallButton("Подтвердить", color: Brand.green) { onStatus("accepted") }
                 }

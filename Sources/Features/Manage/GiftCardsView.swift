@@ -292,6 +292,9 @@ private struct GiftCardCreateSheet: View {
                     // POST giftcards) — говорим об этом до нажатия «Выпустить».
                     if let a = amount, a > Self.maxAmount {
                         Text("Номинал — не больше 100 000 ₽.").foregroundColor(Brand.red)
+                    } else if !amountText.trimmingCharacters(in: .whitespaces).isEmpty, (amount ?? 0) <= 0 {
+                        // Не число / ноль: «Выпустить» оставалась серой без объяснения.
+                        Text("Номинал — число больше нуля, например 500.").foregroundColor(Brand.red)
                     } else {
                         Text("Код карты сгенерирует сервер — задать свой нельзя, коды должны быть уникальными.")
                     }

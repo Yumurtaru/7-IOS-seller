@@ -720,6 +720,7 @@ struct TopupSheet: View {
 struct RequisitesSheet: View {
     let requisites: TopupRequisites
     @Environment(\.dismiss) private var dismiss
+    @State private var copiedLabel: String?
 
     var body: some View {
         NavigationStack {
@@ -748,6 +749,8 @@ struct RequisitesSheet: View {
     private func copyRow(_ label: String, _ value: String?) -> some View {
         Button {
             UIPasteboard.general.string = value
+            copiedLabel = label
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if copiedLabel == label { copiedLabel = nil } }
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -755,7 +758,11 @@ struct RequisitesSheet: View {
                     Text(value ?? "—").font(.subheadline.weight(.medium)).foregroundColor(Brand.text)
                 }
                 Spacer()
-                Image(systemName: "doc.on.doc").foregroundColor(Brand.muted)
+                if copiedLabel == label {
+                    Text("Скопировано").font(.caption).foregroundColor(Brand.green)
+                } else {
+                    Image(systemName: "doc.on.doc").foregroundColor(Brand.muted)
+                }
             }
         }
     }

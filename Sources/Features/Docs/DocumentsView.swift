@@ -204,7 +204,7 @@ struct DocumentsView: View {
                                             color: d.isPosted ? Brand.green : (d.status == "cancelled" ? Brand.red : Brand.amber))
                             }
                         }
-                        HStack(spacing: 12) {
+                        WrapHStack(spacing: 12) {
                             Button("Состав") { sheet = .detail(d.docId) }
                                 .font(.caption.weight(.semibold))
                                 .buttonStyle(.borderless)

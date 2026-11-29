@@ -354,7 +354,9 @@ final class Session: ObservableObject {
         // Только точное совпадение id: «первая точка» дала бы чужой адрес.
         let listed = activeShopId.flatMap { id in shops.first { $0.shopId == id }?.slug } ?? ""
         let slug = shopSlug.isEmpty ? listed.trimmingCharacters(in: .whitespaces) : shopSlug
-        return slug.isEmpty ? nil : API.base + "/shop/" + slug
+        // Кириллица/пробел в слаге ломали ссылку (QR и «Скопировать») — кодируем сегмент пути.
+        let seg = (slug.removingPercentEncoding ?? slug).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? slug
+        return slug.isEmpty ? nil : API.base + "/shop/" + seg
     }
 
     /// Активный магазин из уже загруженного списка (для лого/имени/бейджей во вью).
