@@ -610,8 +610,23 @@ struct ProductsView: View {
                    emptyAction: addFirstAction)
     }
 
+    /// 68-SI-2: поиск или фильтр сузили список до пустого.
+    private var productsFiltered: Bool {
+        !vm.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || vm.statusFilter != nil || vm.categoryFilter != nil || vm.quickFilter != nil
+    }
+
+    private func resetProductFilters() {
+        vm.search = ""
+        vm.onSearchChanged()
+        vm.statusFilter = nil
+        vm.categoryFilter = nil
+        vm.quickFilter = nil
+    }
+
     private var addFirstTitle: String? {
         if canCreateFromScan { return "Создать товар с этим штрихкодом" }
+        if productsFiltered { return "Сбросить фильтры" }
         guard canAddFirst else { return nil }
         return session.shopType == "cafe" ? "Добавить первое блюдо" : "Добавить первый товар"
     }
@@ -620,6 +635,7 @@ struct ProductsView: View {
         if canCreateFromScan, let code = scannedCode {
             return { createBarcode = code; showCreate = true }
         }
+        if productsFiltered { return { resetProductFilters() } }
         guard canAddFirst else { return nil }
         return { showCreate = true }
     }

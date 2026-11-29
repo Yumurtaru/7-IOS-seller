@@ -254,7 +254,10 @@ struct OrdersView: View {
                 .listState(vm.state, isEmpty: vm.items.isEmpty,
                            emptyIcon: vm.isSearching ? "magnifyingglass" : "bag", emptyTitle: emptyTitle,
                            emptySubtitle: emptySubtitle,
-                           retry: { Task { await vm.reload() } })
+                           retry: { Task { await vm.reload() } },
+                           // 68-SI-1: пустой результат под фильтром/поиском — выход одним нажатием.
+                           emptyActionTitle: hasNarrowing ? "Сбросить фильтры" : nil,
+                           emptyAction: hasNarrowing ? { resetFilters() } : nil)
             }
             .background(Brand.bg.ignoresSafeArea())
             .navigationTitle("Заказы")
@@ -338,6 +341,20 @@ struct OrdersView: View {
         if vm.statusFilter == nil && vm.paymentFilter == nil { return "Заказов пока нет" }
         if vm.statusFilter == "active" && vm.paymentFilter == nil { return "Активных заказов нет" }
         return "Нет заказов с таким фильтром"
+    }
+
+    /// Что-то сужает список: поиск, день, оплата или статус не «Активные».
+    private var hasNarrowing: Bool {
+        vm.isSearching || vm.dateFilter != nil || vm.paymentFilter != nil
+            || (vm.statusFilter != nil && vm.statusFilter != "active")
+    }
+
+    /// Возврат к виду по умолчанию («Активные», без поиска, дня и оплаты).
+    private func resetFilters() {
+        vm.search = ""
+        vm.dateFilter = nil
+        vm.paymentFilter = nil
+        vm.statusFilter = "active"
     }
 
     /// Новая организация (draft/review) клиентам не видна, и обещание «заказы

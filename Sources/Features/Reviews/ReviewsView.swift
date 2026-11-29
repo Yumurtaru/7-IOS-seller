@@ -124,7 +124,10 @@ struct ReviewsView: View {
                        emptySubtitle: vm.statusFilter == nil
                            ? "Отзывы модерирует администратор маркетплейса, вы можете на них отвечать"
                            : "Выберите «Все», чтобы увидеть все отзывы",
-                       retry: { Task { await vm.load() } })
+                       retry: { Task { await vm.load() } },
+                       // 68-SI-4: фильтр по статусу сузил список до пустого.
+                       emptyActionTitle: vm.statusFilter == nil ? nil : "Сбросить фильтры",
+                       emptyAction: vm.statusFilter == nil ? nil : { vm.statusFilter = nil })
         }
         .background(Brand.bg.ignoresSafeArea())
         .navigationTitle("Отзывы")

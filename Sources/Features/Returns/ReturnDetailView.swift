@@ -47,7 +47,7 @@ final class ReturnDetailViewModel: ObservableObject {
             await load()
             return true
         } catch {
-            self.error = error.localizedDescription
+            self.error = failText(error)
             await reloadAfterFailure()
             return false
         }
@@ -66,10 +66,27 @@ final class ReturnDetailViewModel: ObservableObject {
             await load()
             return true
         } catch {
-            self.error = error.localizedDescription
+            self.error = failText(error)
             await reloadAfterFailure()
             return false
         }
+    }
+
+    /// 70-SI-1: обрыв связи/таймаут при решении по деньгам — оно могло пройти.
+    /// Не пишем «не удалось» как окончательное: статус ниже перечитан, сверяйтесь с ним.
+    private func failText(_ error: Error) -> String {
+        let base = error.localizedDescription
+        if let e = error as? APIError {
+            switch e {
+            case .timeout:
+                // Базовый текст таймаута зовёт «попробуйте ещё раз» — здесь это противоречило бы совету сверить статус.
+                return "Нет ответа от сервера. Решение могло пройти — проверьте статус возврата ниже, прежде чем повторять"
+            case .network:
+                return base + ". Решение могло пройти — проверьте статус возврата ниже, прежде чем повторять"
+            default: break
+            }
+        }
+        return base
     }
 
     /// Отказ «заявка уже обработана» (решил другой сотрудник или кабинет) или
@@ -92,7 +109,7 @@ final class ReturnDetailViewModel: ObservableObject {
             await load()
             return true
         } catch {
-            self.error = error.localizedDescription
+            self.error = failText(error)
             await reloadAfterFailure()
             return false
         }

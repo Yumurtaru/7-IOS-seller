@@ -186,7 +186,10 @@ struct ClientsView: View {
                        emptyTitle: isFiltered ? "Никого не нашли" : "Клиентов пока нет",
                        emptySubtitle: isFiltered ? "Измените запрос или выберите сегмент «Все»"
                                                  : "Здесь появятся все, кто оформлял заказы",
-                       retry: { Task { await vm.load(); await vm.loadSegments() } })
+                       retry: { Task { await vm.load(); await vm.loadSegments() } },
+                       // 68-SI-3: под поиском/сегментом — «Сбросить фильтры».
+                       emptyActionTitle: isFiltered ? "Сбросить фильтры" : nil,
+                       emptyAction: isFiltered ? { vm.search = ""; vm.segment = nil } : nil)
         }
         .background(Brand.bg.ignoresSafeArea())
         .navigationTitle("Клиенты")
