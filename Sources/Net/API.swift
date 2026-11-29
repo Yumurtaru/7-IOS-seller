@@ -1236,7 +1236,8 @@ final class API {
                                        using customSession: URLSession? = nil,
                                        detailed: Bool = false,
                                        statusOnBareError: Bool = false,
-                                       fromFile: URL? = nil) async throws -> T {
+                                       fromFile: URL? = nil,
+                                       isRetryAfterPause: Bool = false) async throws -> T {
         // Запись (не GET) доводим до ответа и в фоне — см. BackgroundSave.
         var bgToken: BackgroundSaveToken?
         if (req.httpMethod ?? "GET") != "GET" { bgToken = await BackgroundSave.begin() }
@@ -1261,6 +1262,18 @@ final class API {
         }
 
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        // 429/503 с Retry-After на безопасном GET: ждём указанную сервером паузу (1…5 с: внешний цикл send() повторяет 503 ещё раз)
+        // и повторяем один раз. Запись (POST/PUT/DELETE) сама не повторяется.
+        if (status == 429 || status == 503), !isRetryAfterPause, (req.httpMethod ?? "GET") == "GET",
+           let http = resp as? HTTPURLResponse,
+           let raw = http.value(forHTTPHeaderField: "Retry-After")?.trimmingCharacters(in: .whitespaces),
+           let secs = Double(raw), secs > 0 {
+            try? await Task.sleep(nanoseconds: UInt64(min(max(secs, 1), 5) * 1_000_000_000))
+            try Task.checkCancellation()
+            return try await perform(req, as: type, isRetryAfterRefresh: isRetryAfterRefresh, using: customSession,
+                                     detailed: detailed, statusOnBareError: statusOnBareError, fromFile: fromFile,
+                                     isRetryAfterPause: true)
+        }
         // Вход по паролю: 401 значит «неверный логин или пароль», а не истёкшая
         // сессия. Раньше шёл refresh и выход, и на экране входа писало
         // «Сессия истекла, войдите снова» вместо текста сервера.

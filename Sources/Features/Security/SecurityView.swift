@@ -266,7 +266,7 @@ private struct SecurityFeedTab: View {
     }
 
     private var sortedActions: [(String, String)] {
-        (vm.feed?.labels ?? [:]).sorted { $0.value < $1.value }.map { ($0.key, $0.value) }
+        (vm.feed?.labels ?? [:]).sorted { $0.value != $1.value ? $0.value < $1.value : $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
     private func entryRow(_ e: AuditEntry) -> some View {

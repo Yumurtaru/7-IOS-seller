@@ -70,7 +70,7 @@ extension API {
         if let s = status, !s.isEmpty { q["status"] = s }
         if let p = payment, !p.isEmpty { q["payment"] = p }
         if let d = date, !d.isEmpty { q["date"] = d }
-        if let t = search, !t.isEmpty { q["search"] = t }
+        if let t = search, let tt = SearchText.serverQuery(t) { q["search"] = tt }
         return try await get("api/seller/orders", query: q, as: OrdersPage.self)
     }
 

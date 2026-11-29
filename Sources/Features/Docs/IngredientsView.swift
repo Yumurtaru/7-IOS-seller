@@ -48,8 +48,7 @@ struct IngredientsView: View {
     @State private var deleting: Ingredient?
 
     private var filtered: [Ingredient] {
-        guard !query.isEmpty else { return vm.items }
-        return vm.items.filter { ($0.name ?? "").localizedCaseInsensitiveContains(query) }
+        vm.items.filter { SearchText.matches(query, in: [$0.name]) }
     }
 
     var body: some View {

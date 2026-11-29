@@ -56,8 +56,13 @@ final class ValuationViewModel: ObservableObject {
         // Отбор и сортировка — один раз при смене строк, а не в body: раньше
         // до 2000+ позиций сортировались заново на каждую букву в поле поиска.
         didSet {
-            shownRows = rows.filter { ($0.value ?? 0) != 0 }
-                .sorted { ($0.value ?? 0) > ($1.value ?? 0) }
+            // Равные суммы — в порядке сервера (индекс), чтобы строки не прыгали между обновлениями.
+            shownRows = rows.enumerated().filter { ($0.element.value ?? 0) != 0 }
+                .sorted { a, b in
+                    let va = a.element.value ?? 0, vb = b.element.value ?? 0
+                    return va != vb ? va > vb : a.offset < b.offset
+                }
+                .map { $0.element }
         }
     }
     /// Позиции для списка: ненулевые, по убыванию стоимости.

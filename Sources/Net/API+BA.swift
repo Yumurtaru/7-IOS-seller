@@ -15,7 +15,7 @@ extension API {
         if let s = status, !s.isEmpty { q["status"] = s }
         if let p = payment, !p.isEmpty { q["payment"] = p }
         if let d = date, !d.isEmpty { q["date"] = d }
-        if let t = search, !t.isEmpty { q["search"] = t }
+        if let t = search, let tt = SearchText.serverQuery(t) { q["search"] = tt }
         if let so = sort.param { q["sort"] = so }
         let (res, meta) = try await getWithMeta("api/seller/orders", query: q, as: OrdersPage.self)
         return (res, meta)
@@ -25,7 +25,7 @@ extension API {
     func returnsPage(status: String?, search: String?) async throws -> (items: [ReturnSummary], meta: [String: Any]) {
         var q: [String: String] = [:]
         if let s = status, !s.isEmpty { q["status"] = s }
-        if let t = search, !t.isEmpty { q["search"] = t }
+        if let t = search, let tt = SearchText.serverQuery(t) { q["search"] = tt }
         let (rows, meta) = try await getWithMeta("api/seller/returns", query: q, as: [ReturnSummary].self)
         return (rows, meta)
     }
@@ -34,7 +34,7 @@ extension API {
     func clientsPage(search: String, segment: String?, sort: String?,
                      dir: String?) async throws -> (items: [ClientSummary], meta: [String: Any]) {
         var q: [String: String] = [:]
-        if !search.isEmpty { q["search"] = search }
+        if let tt = SearchText.serverQuery(search) { q["search"] = tt }
         if let seg = segment, !seg.isEmpty { q["segment"] = seg }
         if let s = sort, !s.isEmpty { q["sort"] = s }
         if let d = dir, !d.isEmpty { q["dir"] = d }

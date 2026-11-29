@@ -338,7 +338,10 @@ struct FeedsView: View {
                 }
                 HStack {
                     Button(FeedLogic.copy) {
-                        UIPasteboard.general.string = url
+                        // Ссылка фида может содержать ключ доступа: только на этом телефоне и не дольше 10 минут.
+                        UIPasteboard.general.setItems([["public.utf8-plain-text": url]],
+                                                      options: [.localOnly: true,
+                                                                .expirationDate: Date().addingTimeInterval(600)])
                         vm.showInfo(FeedLogic.copied)
                     }
                     .buttonStyle(.borderless)

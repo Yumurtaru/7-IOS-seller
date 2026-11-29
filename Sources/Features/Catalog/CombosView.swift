@@ -237,8 +237,7 @@ struct ComboProductPicker: View {
     @Environment(\.dismiss) private var dismiss
 
     private var filtered: [ComboPickProduct] {
-        guard !query.isEmpty else { return products }
-        return products.filter { ($0.name ?? "").localizedCaseInsensitiveContains(query) }
+        products.filter { SearchText.matches(query, in: [$0.name]) }
     }
 
     var body: some View {

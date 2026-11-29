@@ -497,11 +497,11 @@ struct PoolCityPickerView: View {
     }
 
     private var filtered: [Row] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let q = SearchText.normalize(query)
         guard !q.isEmpty else { return rows }
         // Сначала — начинающиеся с введённого, потом — содержащие.
-        let starts = rows.filter { $0.title.lowercased().hasPrefix(q) }
-        let contains = rows.filter { !$0.title.lowercased().hasPrefix(q) && $0.title.lowercased().contains(q) }
+        let starts = rows.filter { SearchText.normalize($0.title).hasPrefix(q) }
+        let contains = rows.filter { !SearchText.normalize($0.title).hasPrefix(q) && SearchText.normalize($0.title).contains(q) }
         return starts + contains
     }
 

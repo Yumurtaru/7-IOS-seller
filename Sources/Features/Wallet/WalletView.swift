@@ -217,7 +217,7 @@ final class WalletViewModel: ObservableObject {
         let known = ["topup", "commission", "service_fee_received", "service_fee_shop_pays",
                      "subscription", "promo", "refund_commission", "correction"]
         var out: [(code: String, label: String)] = known.compactMap { k in labels[k].map { (k, $0) } }
-        let rest = labels.filter { !known.contains($0.key) }.sorted { $0.value < $1.value }
+        let rest = labels.filter { !known.contains($0.key) }.sorted { $0.value != $1.value ? $0.value < $1.value : $0.key < $1.key }
         out += rest.map { ($0.key, $0.value) }
         return out
     }

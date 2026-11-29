@@ -95,13 +95,8 @@ struct ArticlesView: View {
     @State private var showScanner = false
 
     private var filtered: [ArticleRow] {
-        guard !query.isEmpty else { return vm.rows }
-        let q = query.lowercased()
-        return vm.rows.filter {
-            ($0.name ?? "").lowercased().contains(q)
-                || ($0.article ?? "").lowercased().contains(q)
-                || ($0.barcode ?? "").contains(q)
-        }
+        guard !SearchText.normalize(query).isEmpty else { return vm.rows }
+        return vm.rows.filter { SearchText.matches(query, in: [$0.name, $0.article, $0.barcode]) }
     }
 
     var body: some View {

@@ -115,9 +115,7 @@ private struct ProductModifierAttachSheet: View {
     }
 
     private var shown: [ModifierGroup] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return available }
-        return available.filter { ($0.name ?? "").lowercased().contains(q) }
+        available.filter { SearchText.matches(query, in: [$0.name]) }
     }
 
     private func load() async {

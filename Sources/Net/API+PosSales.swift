@@ -23,7 +23,7 @@ extension API {
                   q: String? = nil, sort: String? = nil, page: Int = 1) async throws -> PosSalesResponse {
         var query = posQuery(from: from, to: to, paid: paid)
         if page > 1 { query["page"] = String(page) }
-        if let q, !q.isEmpty { query["q"] = q }
+        if let q, let tt = SearchText.serverQuery(q) { query["q"] = tt }
         if let sort, !sort.isEmpty { query["sort"] = sort }
         // Без dir сервер сортирует по убыванию (seller_pos_sales.php), и
         // «По названию» шло от «Я» к «А». Название — по алфавиту.

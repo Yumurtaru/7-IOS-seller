@@ -114,13 +114,11 @@ struct TechCardsView: View {
     }
 
     private var filteredProducts: [ComboPickProduct] {
-        guard !query.isEmpty else { return vm.products }
-        return vm.products.filter { ($0.name ?? "").localizedCaseInsensitiveContains(query) }
+        vm.products.filter { SearchText.matches(query, in: [$0.name]) }
     }
 
     private var filteredModifiers: [TCModifier] {
-        guard !query.isEmpty else { return vm.modifiers }
-        return vm.modifiers.filter { ($0.name ?? "").localizedCaseInsensitiveContains(query) }
+        vm.modifiers.filter { SearchText.matches(query, in: [$0.name]) }
     }
 }
 
@@ -331,8 +329,7 @@ private struct IngredientPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private var filtered: [Ingredient] {
-        guard !query.isEmpty else { return ingredients }
-        return ingredients.filter { ($0.name ?? "").localizedCaseInsensitiveContains(query) }
+        ingredients.filter { SearchText.matches(query, in: [$0.name]) }
     }
 
     var body: some View {

@@ -44,7 +44,7 @@ extension API {
     /// warehouseId = nil/0 — глобальный остаток по всем складам.
     func stock(q: String?, low: Bool, warehouseId: Int?) async throws -> [StockItem] {
         var query: [String: String] = [:]
-        if let q = q, !q.isEmpty { query["q"] = q }
+        if let q = q, let tt = SearchText.serverQuery(q) { query["q"] = tt }
         if low { query["low"] = "1" }
         if let w = warehouseId, w > 0 { query["warehouse_id"] = String(w) }
         return try await get("api/seller/stock", query: query, as: [StockItem].self)
@@ -77,7 +77,7 @@ extension API {
     /// страница. Без них ответ прежний (урезанный список).
     func warehouseValuation(q: String?, page: Int? = nil, limit: Int? = nil) async throws -> ValuationReport {
         var query: [String: String] = [:]
-        if let q = q, !q.isEmpty { query["q"] = q }
+        if let q = q, let tt = SearchText.serverQuery(q) { query["q"] = tt }
         if let p = page, p > 0 { query["page"] = String(p) }
         if let l = limit, l > 0 { query["limit"] = String(l) }
         return try await get("api/seller/warehouse/valuation", query: query, as: ValuationReport.self)

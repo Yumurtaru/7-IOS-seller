@@ -150,7 +150,7 @@ extension API {
         var query = ["page": String(page)]
         if let c = category { query["category"] = String(c) }
         if let s = status, !s.isEmpty { query["status"] = s }
-        if let text = q, !text.isEmpty { query["q"] = text }
+        if let text = q, let tt = SearchText.serverQuery(text) { query["q"] = tt }
         for (k, v) in extra where query[k] == nil { query[k] = v }
         return try await get("api/seller/products", query: query, as: ProductsPage.self)
     }
@@ -443,7 +443,7 @@ extension API {
     /// (по сумме). Слать только при признаке нового сервера (ответ /clients/segments).
     func clients(search: String, segment: String?, sort: String? = nil, dir: String? = nil) async throws -> [ClientSummary] {
         var q: [String: String] = [:]
-        if !search.isEmpty { q["search"] = search }
+        if let tt = SearchText.serverQuery(search) { q["search"] = tt }
         if let seg = segment, !seg.isEmpty { q["segment"] = seg }
         if let s = sort, !s.isEmpty { q["sort"] = s }
         if let d = dir, !d.isEmpty { q["dir"] = d }
