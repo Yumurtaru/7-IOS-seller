@@ -883,9 +883,7 @@ struct PoolCallSheet: View {
             Text("Оплата клиента")
         } footer: {
             if mode == "collect" {
-                Text("Наличными — курьер привезёт деньги в заведение; или клиент оплатит по вашему QR СБП"
-                     + (q.qrSet == true ? "." : " (загрузите QR в разделе «Курьеры Yumurta»).")
-                     + tipFooter(q, mode: mode))
+                Text("Наличными — курьер привезёт деньги в заведение; или клиент оплатит по вашему QR СБП\(q.qrSet == true ? "." : " (загрузите QR в разделе «Курьеры Yumurta»).")\(tipFooter(q, mode: mode))")
             } else if let t = tipLineText(q, mode: mode) {
                 Text(t)
             }
