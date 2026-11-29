@@ -281,7 +281,7 @@ struct PoolCall: Decodable, Identifiable, Hashable {
         if let l = loaders, l > 0 { p.append("грузчики: \(l)") }
         if isIntercity {
             var s = "межгород → " + (destCity ?? "")
-            if let km = distanceKm, km > 0, km < 1e6 { s += " (≈ \(Int(km.rounded())) км)" }
+            if let km = distanceKm, km > 0, km < 1e6 { s += " (≈ \(max(1, Int(km.rounded()))) км)" }
             p.append(s)
         }
         return p.joined(separator: " · ")
@@ -966,8 +966,15 @@ enum PoolFmt {
     }
 
     static func km(_ v: Double?) -> String? {
-        guard let v, v > 0 else { return nil }
-        return String(format: "%.1f", v).replacingOccurrences(of: ".", with: ",") + " км"
+        // Нет расстояния / 0 / минус / не число — пусто, а не «0,0 км» и не «-1,2 км».
+        guard let v, v.isFinite, v > 0 else { return nil }
+        // Меньше километра — метры («350 м»), а не «0,4 км»; совсем крошечное — не меньше 1 м.
+        // Как у курьера и покупателя (Fmt.km): метры с шагом 10 м, «1 км» без «,0».
+        let m = (v * 100).rounded() * 10
+        if m < 1000 { return "\(max(10, Int(m))) м" }
+        var s = String(format: "%.1f", v).replacingOccurrences(of: ".", with: ",")
+        if s.hasSuffix(",0") { s.removeLast(2) }
+        return s + " км"
     }
 
     static func rating(_ v: Double?) -> String? {

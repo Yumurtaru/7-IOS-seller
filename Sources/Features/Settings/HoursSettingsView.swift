@@ -165,6 +165,18 @@ final class HoursSettingsViewModel: ObservableObject {
 struct HoursSettingsView: View {
     @StateObject private var vm = HoursSettingsViewModel()
 
+    private static func hm(_ d: Date) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+    }
+
+    /// Закрытие раньше открытия (по часам и минутам) — смена через полночь.
+    private static func crossesMidnight(_ day: EditableDayHours) -> Bool {
+        let o = Calendar.current.dateComponents([.hour, .minute], from: day.open)
+        let c = Calendar.current.dateComponents([.hour, .minute], from: day.close)
+        return ((c.hour ?? 0) * 60 + (c.minute ?? 0)) < ((o.hour ?? 0) * 60 + (o.minute ?? 0))
+    }
+
     var body: some View {
         Form {
             if vm.notSaved && vm.state == .loaded {
@@ -187,6 +199,12 @@ struct HoursSettingsView: View {
                     if !day.isClosed {
                         DatePicker("Открытие", selection: $day.open, displayedComponents: .hourAndMinute)
                         DatePicker("Закрытие", selection: $day.close, displayedComponents: .hourAndMinute)
+                        // Работает через полночь (10:00–02:00): сервер это понимает — говорим словами,
+                        // чтобы 02:00 не принимали за ошибку и не ставили «23:59».
+                        if Self.crossesMidnight(day) {
+                            Text("Закрытие в \(Self.hm(day.close)) — уже следующей ночью: смена идёт через полночь.")
+                                .font(.caption).foregroundColor(Brand.muted)
+                        }
                     }
                     if let dayErr = vm.dayErrors[day.day] {
                         Text(dayErr).font(.footnote).foregroundColor(Brand.red)

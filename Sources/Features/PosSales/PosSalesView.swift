@@ -343,7 +343,7 @@ struct PosSalesView: View {
                         Spacer(minLength: 8)
                         VStack(alignment: .trailing, spacing: 4) {
                             Text(Money.rub(r.total)).font(.subheadline.weight(.bold)).foregroundColor(Brand.text)
-                            StatusBadge(text: r.isPaid ? "Оплачен" : "Не оплачен",
+                            StatusBadge(text: PosPayStatus.text(r.paymentStatus),
                                         color: r.isPaid ? Brand.green : Brand.amber)
                         }
                     }
@@ -392,6 +392,19 @@ struct PosSalesView: View {
 //  Один чек
 // ============================================================================
 
+/// Статус оплаты чека словами. Раньше всё, кроме paid, читалось «Не оплачен» — и возвращённый
+/// чек (refunded), и «наличные у курьера». Неизвестное значение — «Не оплачен», как было.
+enum PosPayStatus {
+    static func text(_ s: String?) -> String {
+        switch s {
+        case "paid": return "Оплачен"
+        case "refunded": return "Возврат"
+        case "awaiting_courier_cash": return "Наличные у курьера"
+        default: return "Не оплачен"
+        }
+    }
+}
+
 @MainActor
 final class PosReceiptViewModel: ObservableObject {
     @Published var receipt: PosReceiptDetail?
@@ -421,7 +434,7 @@ struct PosReceiptView: View {
                 Section {
                     InfoRow(label: "Чек", value: "№\(r.dailyNumber ?? (r.id ?? 0))")
                     InfoRow(label: "Дата", value: DateFmt.short(r.createdAt))
-                    InfoRow(label: "Статус", value: (r.paymentStatus ?? "") == "paid" ? "Оплачен" : "Не оплачен")
+                    InfoRow(label: "Статус", value: PosPayStatus.text(r.paymentStatus))
                 }
                 .listRowBackground(Brand.card)
 

@@ -169,6 +169,9 @@ struct ShopStatusControl: View {
             } catch {
                 statusError = error.localizedDescription
                 statusNote = nil
+                // Обрыв сети мог прийти уже ПОСЛЕ того, как сервер статус сменил: тумблер откатился
+                // к прежнему, а на деле магазин в другом статусе — перечитываем реальное состояние.
+                await session.refreshPause()
             }
         }
     }
@@ -193,7 +196,9 @@ struct ShopStatusControl: View {
                 sheet = nil
                 return nil
             }
-            return error.localizedDescription
+            let text = error.localizedDescription
+            await session.refreshPause()   // реальный статус с сервера (см. handleToggle)
+            return text
         }
     }
 }
