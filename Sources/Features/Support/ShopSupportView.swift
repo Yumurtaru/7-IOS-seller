@@ -83,6 +83,8 @@ struct ShopSupportMessageList: View {
                     ForEach(vm.messages) { msg in
                         bubble(msg)
                             .id(msg.id)
+                            .onAppear { if msg.id == vm.messages.last?.id { vm.setNearBottom(true) } }
+                            .onDisappear { if msg.id == vm.messages.last?.id { vm.setNearBottom(false) } }
                     }
                 }
                 .padding(12)

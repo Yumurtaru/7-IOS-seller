@@ -56,6 +56,10 @@ final class ShopSupportViewModel: ObservableObject {
     @Published private(set) var scrollToBottomTick = 0
     /// После подгрузки ранних — держим на месте прежнее первое сообщение.
     @Published private(set) var keepVisibleId: Int?
+    /// Последнее сообщение на экране (человек внизу ленты) — выставляет вью.
+    private var nearBottom = true
+
+    func setNearBottom(_ v: Bool) { nearBottom = v }
 
     /// Организация, чья переписка на экране.
     private var boundShop: Int?
@@ -216,7 +220,10 @@ final class ShopSupportViewModel: ObservableObject {
             applyMeta(page)
             let added = merge(page.items)
             if let top = page.items.last?.id { syncedUpTo = max(syncedUpTo, top) }
-            if added { scrollToBottomTick += 1 }
+            // 84-SI-1: опрос прокручивает вниз, только если человек и так внизу —
+            // читающего историю не «выдёргиваем» на новый ответ (своя отправка и
+            // первая загрузка прокручивают всегда).
+            if added && nearBottom { scrollToBottomTick += 1 }
             await markReadIfNeeded()
         } catch {
             // Опрос молчит: сеть мигнула — следующая попытка через 15 с.
