@@ -259,7 +259,7 @@ struct TechCardEditView: View {
             .listRowBackground(Brand.card)
 
             Section("Выход и приготовление") {
-                TextField("Выход, г", text: $vm.yieldWeight)
+                TextField("Выход, г", text: $vm.yieldWeight).keyboardType(.decimalPad)
                 TextField("Порций", text: $vm.portions).keyboardType(.numberPad)
                 TextField("Время, мин", text: $vm.cookingTime).keyboardType(.numberPad)
                 TextField("Технология", text: $vm.process, axis: .vertical)

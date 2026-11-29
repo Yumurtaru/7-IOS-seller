@@ -297,6 +297,8 @@ final class WalletViewModel: ObservableObject {
 struct WalletView: View {
     @StateObject private var vm = WalletViewModel()
     @State private var showTopup = false
+    /// Волна 28: «Отменить» заявку на пополнение — с подтверждением (сумма в тексте).
+    @State private var topupToCancel: PendingTopup?
 
     var body: some View {
         NavigationStack {
@@ -334,6 +336,18 @@ struct WalletView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .principal) { ShopSwitcherMenu() } }
             .refreshable { await vm.load() }
+            .confirmationDialog(
+                cancelTopupTitle,
+                isPresented: Binding(get: { topupToCancel != nil }, set: { if !$0 { topupToCancel = nil } }),
+                titleVisibility: .visible,
+                presenting: topupToCancel
+            ) { topup in
+                Button("Отменить заявку", role: .destructive) {
+                    topupToCancel = nil
+                    Task { await vm.cancelPending(topup) }
+                }
+                Button("Оставить", role: .cancel) { topupToCancel = nil }
+            }
             .listState(vm.state, isEmpty: vm.data == nil,
                        emptyIcon: "rublesign.circle", emptyTitle: "Нет данных",
                        retry: { Task { await vm.load() } })
@@ -439,6 +453,12 @@ struct WalletView: View {
         }
     }
 
+    private var cancelTopupTitle: String {
+        guard let t = topupToCancel else { return "Отменить заявку?" }
+        let sum = Money.rub(t.amount)
+        return "Отменить заявку на пополнение \(sum)?"
+    }
+
     private func pendingCard(_ d: WalletData) -> some View {
         Group {
             if let pending = d.pending, !pending.isEmpty {
@@ -457,9 +477,7 @@ struct WalletView: View {
                             // Сервер отменяет только банковский перевод; онлайн-заявка
                             // (карта/СБП) закрывается сама, кнопка давала бы ошибку 422.
                             if (topup.method ?? "") == "bank_transfer" {
-                                Button("Отменить") {
-                                    Task { await vm.cancelPending(topup) }
-                                }
+                                Button("Отменить") { topupToCancel = topup }
                                 .font(.caption.weight(.semibold))
                                 .foregroundColor(Brand.red)
                             }

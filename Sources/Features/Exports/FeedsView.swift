@@ -456,7 +456,7 @@ private struct FeedSettingsSheet: View {
                         TextField("Вид товара", text: $draft.avitoGoodsType)
                         TextField("Тип объявления", text: $draft.avitoAdType)
                         TextField("Адрес", text: $draft.avitoAddress)
-                        TextField("Телефон", text: $draft.avitoPhone)
+                        TextField("Телефон", text: $draft.avitoPhone).keyboardType(.phonePad).textContentType(.telephoneNumber)
                         TextField("Менеджер", text: $draft.avitoManager)
                     }
                     .listRowBackground(Brand.card)

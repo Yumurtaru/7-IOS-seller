@@ -6,6 +6,14 @@ import SwiftUI
 //  снятие — DELETE (сервер сам возвращает доступность позиции).
 // ============================================================================
 
+/// Волна 27: монотонные часы, которые идут и пока телефон заблокирован (systemUptime в сне стоит —
+/// после блокировки остаток «осталось N мин» оказывался больше настоящего). Часы телефона не участвуют.
+enum StopClock {
+    static func now() -> TimeInterval {
+        TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000
+    }
+}
+
 @MainActor
 final class StopListViewModel: ObservableObject {
     @Published var items: [StopListItem] = []
@@ -23,14 +31,14 @@ final class StopListViewModel: ObservableObject {
     @Published private(set) var knowsUntilClose = false
     /// Когда прочитан список (время работы устройства, не часы): остаток срока —
     /// until_in_sec сервера минус прошедшее с загрузки, часы телефона не участвуют.
-    private(set) var loadedUptime = ProcessInfo.processInfo.systemUptime
+    private(set) var loadedUptime = StopClock.now()
 
     func load() async {
         if items.isEmpty { state = .loading }
         do {
             let payload = try await API.shared.stopList()
             items = payload.items
-            loadedUptime = ProcessInfo.processInfo.systemUptime
+            loadedUptime = StopClock.now()
             // Непустой список без until_in_sec — сервер старый (или сайт откатили).
             if !payload.items.isEmpty { knowsUntilClose = payload.knowsUntilClose }
             state = .loaded
@@ -82,7 +90,7 @@ final class StopListViewModel: ObservableObject {
     /// «осталось 2 ч 5 мин» по until_in_sec сервера; nil — поля нет (старый сервер) или без срока.
     func remainingText(_ item: StopListItem) -> String? {
         guard let sec = item.untilInSec else { return nil }
-        let elapsed = max(0, ProcessInfo.processInfo.systemUptime - loadedUptime)
+        let elapsed = max(0, StopClock.now() - loadedUptime)
         let left = Double(sec) - elapsed
         // Сервер снимает истёкшие стопы при чтении списка — здесь только подсказка.
         guard left > 0 else { return "срок вышел, обновите список" }

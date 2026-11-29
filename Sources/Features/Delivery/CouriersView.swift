@@ -260,6 +260,7 @@ struct CourierEditSheet: View {
                     if !foreign && !notOwner {
                         SecureField(courier == nil ? "Пароль (мин. 6 символов, если у номера ещё нет аккаунта Yumurta) *" : "Новый пароль (не менять — пусто)",
                                     text: $password)
+                            .textContentType(.newPassword)
                     }
                 }
                 Section("Права в приложении") {

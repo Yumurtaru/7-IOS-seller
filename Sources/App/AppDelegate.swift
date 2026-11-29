@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        KeyboardDoneBar.install()   // «Готово» над цифровой клавиатурой
         InstallMark.checkOnce()   // новая установка после удаления: токены Keychain прежнего человека стираются
         // Кэш картинок (AsyncImage → общий URLCache, по умолчанию ~0,5 МБ / 10 МБ):
         // фото товаров качались заново при каждой прокрутке. API его не трогает.

@@ -376,6 +376,7 @@ private struct StationEditSheet: View {
                     }
                     SecureField(isNew ? "Пароль (минимум 4 символа)" : "Новый пароль (пусто — не менять)",
                                 text: $password)
+                        .textContentType(.newPassword)
                     TextField("Название на экране", text: $displayName)
                     if isNew {
                         TextField("Номер станции", text: $stationNumber)

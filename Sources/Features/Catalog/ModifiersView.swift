@@ -77,6 +77,8 @@ struct ModifiersView: View {
     @State private var creating = false
     @State private var addOptionTo: ModifierGroup?
     @State private var groupToDelete: ModifierGroup?
+    /// Волна 28: вариант удалялся сразу по красной кнопке свайпа — теперь с подтверждением.
+    @State private var optionToDelete: ModifierOption?
     /// АY (сайт А616): правка варианта и группы без удаления.
     @State private var editOption: ModifierOption?
     @State private var editGroup: ModifierGroup?
@@ -110,7 +112,7 @@ struct ModifiersView: View {
                         // Без полного свайпа: длинный жест удалял вариант без вопроса.
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if canPrice {
-                                Button(role: .destructive) { Task { await vm.deleteOption(o) } } label: {
+                                Button(role: .destructive) { optionToDelete = o } label: {
                                     Label("Удалить", systemImage: "trash")
                                 }
                             }
@@ -160,6 +162,20 @@ struct ModifiersView: View {
             }
         }
         .refreshable { await vm.load() }
+        .confirmationDialog(
+            "Удалить вариант «\(optionToDelete?.name ?? "Вариант")»?",
+            isPresented: Binding(get: { optionToDelete != nil }, set: { if !$0 { optionToDelete = nil } }),
+            titleVisibility: .visible,
+            presenting: optionToDelete
+        ) { o in
+            Button("Удалить вариант", role: .destructive) {
+                optionToDelete = nil
+                Task { await vm.deleteOption(o) }
+            }
+            Button("Оставить", role: .cancel) { optionToDelete = nil }
+        } message: { _ in
+            Text("Вариант пропадёт из группы у всех товаров.")
+        }
         .confirmationDialog(
             "Удалить группу «\(groupToDelete?.name ?? "Группа")»?",
             isPresented: Binding(get: { groupToDelete != nil }, set: { if !$0 { groupToDelete = nil } }),
