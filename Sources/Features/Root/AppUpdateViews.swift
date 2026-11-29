@@ -72,8 +72,9 @@ final class AppUpdateCenter: ObservableObject {
 
     /// Открыть App Store.
     func openStore(_ link: String) {
-        guard let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
-        UIApplication.shared.open(url)
+        guard let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" || scheme == "itms-apps" else { return }
+        UIApplication.shared.open(url, options: [:], completionHandler: nil)
     }
 }
 

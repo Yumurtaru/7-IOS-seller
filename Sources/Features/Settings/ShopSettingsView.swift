@@ -559,7 +559,8 @@ struct ShopSettingsView: View {
 
     /// Ссылка на бота — во внешнем приложении (Telegram) или браузере.
     private func open(_ urlString: String?) {
-        guard let s = urlString, let url = URL(string: s) else { return }
+        guard let s = urlString, let url = URL(string: s),
+              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" || scheme == "tg" else { return }
         openURL(url)
     }
 
