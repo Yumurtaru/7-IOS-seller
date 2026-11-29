@@ -147,7 +147,9 @@ struct PromoCodesView: View {
         .listState(vm.state, isEmpty: vm.items.isEmpty,
                    emptyIcon: "ticket", emptyTitle: "Промокодов нет",
                    emptySubtitle: "Создайте код на скидку или бесплатную доставку",
-                   retry: { Task { await vm.load() } })
+                   retry: { Task { await vm.load() } },
+                   emptyActionTitle: "Создать промокод",
+                   emptyAction: { vm.error = nil; showCreate = true })
         .navigationTitle("Промокоды")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

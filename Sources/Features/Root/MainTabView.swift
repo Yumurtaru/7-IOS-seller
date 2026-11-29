@@ -150,6 +150,9 @@ struct MainTabView: View {
         // приложение было свёрнуто, не появлялся в бейдже до перезапуска.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             Task { await session.refreshShops() }
+            // Регистрация push-токена не прошла (сервер был недоступен, сессию продлили
+            // позже) — после долгого фона пробуем ещё раз, а не ждём перезапуска.
+            Task { if !PushManager.shared.serverRegistered { await PushManager.shared.registerIfPossible() } }
             // Помощник Yumurta: не выключили ли в админке (не чаще раза в минуту).
             Task { await AssistantFeature.shared.refresh(shopId: session.activeShopId, force: false) }
         }

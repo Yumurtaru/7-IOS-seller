@@ -282,8 +282,11 @@ struct DocumentsView: View {
             .scrollContentBackground(.hidden)
             .refreshable { await vm.load() }
             .listState(vm.state, isEmpty: vm.items.isEmpty,
-                       emptyIcon: "doc.text", emptyTitle: "Документов нет",
-                       emptySubtitle: "Приход, списание, перемещение, инвентаризация и возврат поставщику",
+                       emptyIcon: "doc.text",
+                       emptyTitle: vm.typeFilter == nil && vm.statusFilter == nil ? "Документов нет" : "Нет документов с таким фильтром",
+                       emptySubtitle: vm.typeFilter == nil && vm.statusFilter == nil
+                           ? "Приход, списание, перемещение, инвентаризация и возврат поставщику"
+                           : "Сбросьте фильтр — «Все типы»",
                        retry: { Task { await vm.load() } })
         }
         .background(Brand.bg.ignoresSafeArea())

@@ -119,8 +119,11 @@ struct ReviewsView: View {
             .scrollContentBackground(.hidden)
             .refreshable { await vm.load() }
             .listState(vm.state, isEmpty: vm.items.isEmpty,
-                       emptyIcon: "star.bubble", emptyTitle: "Отзывов пока нет",
-                       emptySubtitle: "Отзывы модерирует администратор маркетплейса, вы можете на них отвечать",
+                       emptyIcon: "star.bubble",
+                       emptyTitle: vm.statusFilter == nil ? "Отзывов пока нет" : "Нет отзывов с таким статусом",
+                       emptySubtitle: vm.statusFilter == nil
+                           ? "Отзывы модерирует администратор маркетплейса, вы можете на них отвечать"
+                           : "Выберите «Все», чтобы увидеть все отзывы",
                        retry: { Task { await vm.load() } })
         }
         .background(Brand.bg.ignoresSafeArea())

@@ -109,7 +109,9 @@ struct SuppliersView: View {
         .listState(vm.state, isEmpty: vm.suppliers.isEmpty,
                    emptyIcon: "truck.box", emptyTitle: "Поставщиков нет",
                    emptySubtitle: "Добавьте первого поставщика кнопкой «+»",
-                   retry: { Task { await vm.load() } })
+                   retry: { Task { await vm.load() } },
+                   emptyActionTitle: "Добавить поставщика",
+                   emptyAction: { editing = SupplierEditTarget(form: nil) })
         .sheet(item: $editing) { target in
             SupplierEditSheet(vm: vm, initial: target.form)
         }

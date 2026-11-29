@@ -235,7 +235,9 @@ struct CategoriesView: View {
         .listState(vm.state, isEmpty: vm.items.isEmpty,
                    emptyIcon: "folder", emptyTitle: "Категорий нет",
                    emptySubtitle: "Добавьте категорию, чтобы разложить товары по разделам витрины",
-                   retry: { Task { await vm.load() } })
+                   retry: { Task { await vm.load() } },
+                   emptyActionTitle: "Добавить категорию",
+                   emptyAction: { sheet = .create(parent: 0) })
         .sheet(item: $sheet) { sh in
             switch sh {
             case .create(let parent):

@@ -186,7 +186,9 @@ struct TablesView: View {
         .listState(vm.state, isEmpty: vm.tables.isEmpty,
                    emptyIcon: "tablecells", emptyTitle: "Столов нет",
                    emptySubtitle: "Добавьте стол — у него сразу появится QR-меню",
-                   retry: { Task { await vm.load() } })
+                   retry: { Task { await vm.load() } },
+                   emptyActionTitle: "Добавить стол",
+                   emptyAction: { editing = TableEditTarget(table: nil) })
         .sheet(isPresented: Binding(
             get: { shareURL != nil },
             set: { if !$0 { shareURL = nil } }

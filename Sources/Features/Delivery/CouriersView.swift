@@ -180,7 +180,9 @@ struct CouriersView: View {
         .listState(vm.state, isEmpty: vm.couriers.isEmpty,
                    emptyIcon: "figure.outdoor.cycle", emptyTitle: "Курьеров нет",
                    emptySubtitle: "Курьер входит в клиентское приложение по телефону и паролю",
-                   retry: { Task { await vm.load() } })
+                   retry: { Task { await vm.load() } },
+                   emptyActionTitle: "Добавить курьера",
+                   emptyAction: { editing = CourierEditTarget(courier: nil) })
         .sheet(item: $editing) { target in
             CourierEditSheet(vm: vm, courier: target.courier)
         }
