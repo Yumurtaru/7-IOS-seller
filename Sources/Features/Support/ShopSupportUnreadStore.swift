@@ -49,6 +49,15 @@ final class ShopSupportUnreadStore: ObservableObject {
             .store(in: &bag)
     }
 
+    /// Выход из аккаунта: счётчик и привязка к организации сбрасываются — другой аккаунт
+    /// той же организации не увидит чужое число (до ответа сервера и даже на кадр).
+    @MainActor
+    func resetAfterLogout() {
+        unread = 0
+        shopId = nil
+        nextAllowed = .distantPast
+    }
+
     /// Перечитать счётчик, если прошло больше минуты (или организация другая).
     @MainActor
     func refreshIfStale() {

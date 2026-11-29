@@ -245,6 +245,7 @@ final class Session: ObservableObject {
         OrderStatuses.shopType = "shop"
         // Поллер новых заказов и бейдж иконки — тоже прежнего аккаунта.
         NewOrderPoller.shared.resetAfterLogout()
+        ShopSupportUnreadStore.shared.resetAfterLogout()   // счётчик поддержки прежнего аккаунта
         // Паритет с Android (cancelAll при выходе): уведомления этого аккаунта в
         // Центре уведомлений (суммы заказов, тексты клиентов) видел и открывал
         // следующий, кто войдёт на телефоне. Только при своём «Выйти»: при

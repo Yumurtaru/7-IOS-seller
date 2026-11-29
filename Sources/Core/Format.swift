@@ -97,10 +97,30 @@ enum DateFmt {
         return f
     }()
 
+    /// 71-SI-1: «0000-00-00 [00:00:00]» (пустая дата MySQL) — не дата.
+    static func isZeroDate(_ s: String) -> Bool { s.hasPrefix("0000-") }
+
     static func parse(_ s: String?) -> Date? {
-        guard let s = s, !s.isEmpty else { return nil }
-        return serverDateTime.date(from: s) ?? calendarDate.date(from: s)
+        guard let s = s?.trimmingCharacters(in: .whitespaces), !s.isEmpty, !isZeroDate(s) else { return nil }
+        if let d = serverDateTime.date(from: s) ?? calendarDate.date(from: s) { return d }
+        // ISO: «2026-07-02T14:05:00+03:00» / «…Z» — момент с поясом; без пояса — время сервера (МСК).
+        if s.count > 10, s.contains("T") {
+            if let d = isoFull.date(from: s) ?? isoFrac.date(from: s) { return d }
+            let t = String(s.prefix(19)).replacingOccurrences(of: "T", with: " ")
+            return serverDateTime.date(from: t)
+        }
+        return nil
     }
+    private static let isoFull: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+    private static let isoFrac: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
 
     // Форматтеры вывода создаются один раз: раньше — новый DateFormatter на
     // каждую строку списка при каждой перерисовке (заметно при прокрутке).
@@ -126,7 +146,7 @@ enum DateFmt {
 
     /// "2 июл, 14:05" в локали устройства; другой год — "2 июл 2025, 14:05".
     static func short(_ s: String?) -> String {
-        guard let date = parse(s) else { return s ?? "" }
+        guard let date = parse(s) else { return (s.map(isZeroDate) ?? false) ? "" : (s ?? "") }
         return (isThisYear(date) ? shortOut : shortYearOut).string(from: date)
     }
 
@@ -134,7 +154,7 @@ enum DateFmt {
     /// показываем как есть, без перевода из Москвы в пояс телефона (иначе в Екатеринбурге «к 14:00»
     /// превращалось в «16:00»). Читаем и выводим в одном поясе — устройства. Формат — как у short.
     static func wall(_ s: String?) -> String {
-        guard let s = s, !s.isEmpty else { return s ?? "" }
+        guard let s = s, !s.isEmpty, !isZeroDate(s) else { return "" }
         let t = s.count == 16 ? s + ":00" : s
         guard let date = wallDateTime.date(from: t) else { return short(s) }
         return (isThisYear(date) ? shortOut : shortYearOut).string(from: date)
@@ -149,20 +169,21 @@ enum DateFmt {
 
     /// "2 июля" для дат без времени; другой год — "2 июля 2027".
     static func day(_ s: String?) -> String {
-        guard let date = parse(s) else { return s ?? "" }
+        guard let date = parse(s) else { return (s.map(isZeroDate) ?? false) ? "" : (s ?? "") }
         return (isThisYear(date) ? dayOut : dayYearOut).string(from: date)
     }
 
     /// "28 декабря" всегда без года — для подписей оси графика (14 дней через
     /// Новый год с годом не помещались бы в узкие подписи).
     static func dayMonth(_ s: String?) -> String {
-        guard let date = parse(s) else { return s ?? "" }
+        guard let date = parse(s) else { return (s.map(isZeroDate) ?? false) ? "" : (s ?? "") }
         return dayOut.string(from: date)
     }
 
     static func time(_ s: String?) -> String {
         guard let date = parse(s) else {
             // time_start слота приходит как "10:00:00" — обрезаем секунды
+            if let s = s, isZeroDate(s) { return "" }
             if let s = s, s.count >= 5 { return String(s.prefix(5)) }
             return s ?? ""
         }
