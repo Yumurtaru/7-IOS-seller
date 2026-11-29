@@ -255,6 +255,8 @@ private struct ModifierGroupCreateSheet: View {
 
     /// Максимум задан (не «без ограничения») и меньше минимума.
     private var minMaxInvalid: Bool { maxQty > 0 && minQty > maxQty }
+    /// «Один вариант» — выбрать можно не больше одного (сервер, А319): без этого отказ приходил только после «Создать».
+    private var singleInvalid: Bool { !multiple && (maxQty > 1 || minQty > 1) }
 
     var body: some View {
         NavigationStack {
@@ -284,6 +286,8 @@ private struct ModifierGroupCreateSheet: View {
                     // которую клиент не может выбрать правильно, создавали молча.
                     if minMaxInvalid {
                         Text("Минимум не может быть больше максимума").foregroundColor(Brand.red)
+                    } else if singleInvalid {
+                        Text("В группе «один вариант» можно выбрать не больше одного").foregroundColor(Brand.red)
                     }
                 }
                 .listRowBackground(Brand.card)
@@ -304,7 +308,7 @@ private struct ModifierGroupCreateSheet: View {
                         }
                     }
                     .disabled(busy || productId == nil || name.trimmingCharacters(in: .whitespaces).isEmpty
-                              || minMaxInvalid)
+                              || minMaxInvalid || singleInvalid)
                 }
             }
             .sheet(isPresented: $picking) {

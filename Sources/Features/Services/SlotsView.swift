@@ -302,7 +302,8 @@ struct GenerateSlotsSheet: View {
         NavigationStack {
             Form {
                 Section("Даты (макс. 92 дня)") {
-                    DatePicker("С", selection: $from, displayedComponents: .date)
+                    // Окна в прошлом создавать незачем: нижняя граница — сегодня по часам заведения.
+                    DatePicker("С", selection: $from, in: ShopTime.todayDate()..., displayedComponents: .date)
                     DatePicker("По", selection: $to, in: from...maxTo, displayedComponents: .date)
                 }
                 // Сдвинули «С» — «По» держим в допустимом окне: раньше оставалось

@@ -1210,7 +1210,8 @@ struct ProductEditView: View {
                                 if let p = opt.price, p > 0 {
                                     Text("+" + Money.rub(p)).font(.caption).foregroundColor(Brand.muted)
                                 }
-                                if opt.isAvailable != true {
+                                // Поле не пришло (старый сервер) — не «Стоп»: как в «Модификаторах».
+                                if opt.isAvailable == false {
                                     StatusBadge(text: "Стоп", color: Brand.red)
                                 }
                             }
