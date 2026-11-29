@@ -77,6 +77,9 @@ final class PushManager: ObservableObject {
     }
 
     func setEnabled(_ c: Category, _ on: Bool) {
+        // Тумблер читает UserDefaults (не @Published): без этого сигнала экран не
+        // перерисовывался, и переключатель мог визуально вернуться назад.
+        if Thread.isMainThread { objectWillChange.send() }
         UserDefaults.standard.set(on, forKey: "push_" + c.rawValue)
     }
 
