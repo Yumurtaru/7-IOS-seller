@@ -761,9 +761,10 @@ struct RequisitesSheet: View {
                 if copiedLabel == label {
                     Text("Скопировано").font(.caption).foregroundColor(Brand.green)
                 } else {
-                    Image(systemName: "doc.on.doc").foregroundColor(Brand.muted)
+                    Image(systemName: "doc.on.doc").foregroundColor(Brand.muted).accessibilityHidden(true)
                 }
             }
         }
+        .accessibilityHint("Скопировать")
     }
 }
