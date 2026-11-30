@@ -106,6 +106,7 @@ private struct SecurityAlertsTab: View {
                     )
                 }
             }
+            .frame(maxWidth: .infinity)
             .padding(16)
         }
         .refreshable { await vm.load() }

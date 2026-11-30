@@ -206,7 +206,13 @@ struct ListStateOverlay: ViewModifier {
     var emptyAction: (() -> Void)? = nil
 
     func body(content: Content) -> some View {
-        content.overlay {
+        // Слой пустого экрана получает размер списка. Пустой ScrollView
+        // (VStack без строк + отступы) сжимался по ширине до ~32 точек, и подпись
+        // «Аномалий не найдено» на «Безопасности → Алерты» шла столбиком по слогам.
+        // Растягиваем на всё место экрана: у List/ScrollView во весь экран — без изменений.
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
             switch state {
             case .loading where isEmpty:
                 ProgressView().controlSize(.large)
