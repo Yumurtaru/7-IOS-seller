@@ -360,14 +360,17 @@ struct OrderDetailView: View {
             }
             // Предзаказ — сразу под статусом и крупно: время «к которому»
             // решает, когда готовить, а строка в середине карточки терялась.
-            if let pre = o.preorderAt, !pre.isEmpty {
-                preorderBanner(pre)
-            }
-            // «Найти в городе»: бронь — до какого времени держать и код, который назовёт клиент.
-            if let rsv = o.reserveLabel {
-                Label(rsv, systemImage: "lock.fill")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundColor(Brand.accent)
+            // Group: у SectionCard не больше 10 прямых детей ViewBuilder (таргет iOS 16).
+            Group {
+                if let pre = o.preorderAt, !pre.isEmpty {
+                    preorderBanner(pre)
+                }
+                // «Найти в городе»: бронь — до какого времени держать и код, который назовёт клиент.
+                if let rsv = o.reserveLabel {
+                    Label(rsv, systemImage: "lock.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(Brand.accent)
+                }
             }
             InfoRow(label: "Получение", value: PaymentLabels.delivery(o.deliveryType))
             InfoRow(label: "Оплата", value: PaymentLabels.type(o.paymentType))
