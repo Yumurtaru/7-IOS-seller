@@ -363,6 +363,12 @@ struct OrderDetailView: View {
             if let pre = o.preorderAt, !pre.isEmpty {
                 preorderBanner(pre)
             }
+            // «Найти в городе»: бронь — до какого времени держать и код, который назовёт клиент.
+            if let rsv = o.reserveLabel {
+                Label(rsv, systemImage: "lock.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundColor(Brand.accent)
+            }
             InfoRow(label: "Получение", value: PaymentLabels.delivery(o.deliveryType))
             InfoRow(label: "Оплата", value: PaymentLabels.type(o.paymentType))
             // паритет с Android: «нужна сдача с …» (payment_note, cart.php change_from) —

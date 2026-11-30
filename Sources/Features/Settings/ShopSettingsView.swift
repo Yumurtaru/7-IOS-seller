@@ -328,6 +328,7 @@ struct ShopSettingsView: View {
             SubstitutionSettingsSection()
             notificationsSection
             feedbackSection
+            CityReserveSettingsSection()
         }
         .scrollContentBackground(.hidden)
         .background(Brand.bg.ignoresSafeArea())
@@ -574,5 +575,62 @@ struct ShopSettingsView: View {
             }
         }
         .listRowBackground(Color.clear)
+    }
+}
+
+// ── Бронь товара («Найти в городе»): GET|PUT /api/seller/city-find ──────────
+/// Блок скрыт, пока настройка не загрузилась, при ошибке GET и при feature_enabled == false.
+struct CityReserveSettingsSection: View {
+    @State private var settings: CityFindSettings?
+    @State private var allow = true
+    @State private var hours = 2
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        Group {
+            if let st = settings, st.featureEnabled != false {
+                Section {
+                    Toggle("Разрешить бронь", isOn: $allow)
+                    Stepper("Срок брони, часов: \(hours)", value: $hours, in: 1...24)
+                    Button(busy ? "Сохранение…" : "Сохранить бронь") { save() }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(Brand.accent)
+                        .disabled(busy)
+                } header: {
+                    Text("Бронь товара (поиск в городе)")
+                } footer: {
+                    Text("Покупатель бронирует товар в поиске по городу и забирает его в течение срока брони.")
+                }
+                .listRowBackground(Brand.card)
+            }
+        }
+        .errorAlert($error)
+        .task { await load() }
+    }
+
+    private func load() async {
+        if settings != nil { return }
+        guard let st = try? await API.shared.cityFindSettings() else { return }
+        allow = st.allowReserve ?? true
+        hours = min(24, max(1, st.reserveHours ?? 2))
+        settings = st
+    }
+
+    private func save() {
+        guard !busy else { return }
+        busy = true
+        let a = allow
+        let h = hours
+        Task { @MainActor in
+            do {
+                let st = try await API.shared.saveCityFindSettings(allow: a, hours: h)
+                allow = st.allowReserve ?? a
+                hours = min(24, max(1, st.reserveHours ?? h))
+            } catch {
+                self.error = error.localizedDescription
+            }
+            busy = false
+        }
     }
 }

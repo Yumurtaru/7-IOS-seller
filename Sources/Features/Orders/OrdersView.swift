@@ -530,6 +530,13 @@ struct OrderRow: View {
                     .background(Brand.amber.opacity(0.15))
                     .clipShape(Capsule())
             }
+            // «Найти в городе»: бронь товара — время и код (если список их отдаёт).
+            if let rsv = order.reserveLabel {
+                Label(rsv, systemImage: "lock.fill")
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(Brand.accent)
+                    .lineLimit(1)
+            }
             // Бронь жилья видно сразу в списке: даты важнее способа получения,
             // которого у проживания нет.
             if let lg = order.lodging {

@@ -389,8 +389,13 @@ struct OrderSummary: Decodable, Identifiable {
     /// Старый сервер полей не шлёт → nil, подписи — как раньше.
     @LenientString var paymentNote: String?
     @LenientString var statusTitle: String?
+    /// «Найти в городе» (А5454): бронь — время и код выдачи. Старый сервер — nil.
+    @LenientString var reserveUntil: String?
+    @LenientString var reserveCode: String?
 
     enum CodingKeys: String, CodingKey {
+        case reserveUntil = "reserve_until"
+        case reserveCode = "reserve_code"
         case id, status, total, comment, client, lodging
         case clientComment = "client_comment"
         case paymentNote = "payment_note"
@@ -404,6 +409,8 @@ struct OrderSummary: Decodable, Identifiable {
         case clientPhone = "client_phone"
     }
     var orderId: Int { id ?? 0 }
+    /// «Бронь до 16:40 · код 4821» или nil, если заказ не бронь.
+    var reserveLabel: String? { ReserveLabel.text(until: reserveUntil, code: reserveCode) }
 
     /// П-26.7: подпись статуса — сначала status_title сервера (он знает тип
     /// организации и способ получения), иначе прежний словарь приложения.
@@ -483,8 +490,13 @@ struct OrderDetail: Decodable {
     @LenientBool var leaveAtDoor: Bool?
     @LenientString var recipientName: String?
     @LenientString var recipientPhone: String?
+    /// «Найти в городе» (А5454): бронь — время и код выдачи (orders.reserve_*). Старый сервер — nil.
+    @LenientString var reserveUntil: String?
+    @LenientString var reserveCode: String?
 
     enum CodingKeys: String, CodingKey {
+        case reserveUntil = "reserve_until"
+        case reserveCode = "reserve_code"
         case leaveAtDoor = "leave_at_door"
         case recipientName = "recipient_name"
         case recipientPhone = "recipient_phone"

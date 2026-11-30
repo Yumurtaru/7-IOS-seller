@@ -481,6 +481,10 @@ struct MoreView: View {
                 NavigationLink { BoostView() } label: {
                     Label("Продвижение (буст)", systemImage: "chart.line.uptrend.xyaxis")
                 }
+                // «Лента города»: посты от имени заведения; право — «Акции», как у соседей.
+                NavigationLink { CityFeedView() } label: {
+                    Label("Лента города", systemImage: "text.bubble")
+                }
                 NavigationLink { ShopQRView() } label: {
                     Label("QR витрины", systemImage: "qrcode")
                 }
