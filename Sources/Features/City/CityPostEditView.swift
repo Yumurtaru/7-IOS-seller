@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import CoreLocation
 
 // ============================================================================
 //  Создание и правка поста заведения (POST/PUT /api/seller/feed/posts).
@@ -80,6 +81,54 @@ struct CityPhotosPicker: UIViewControllerRepresentable {
     }
 }
 
+/// Разовая геолокация «Где я сейчас» (А5457) — только по нажатию. Делегат обязан иметь didFailWithError.
+final class CityLocator: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var pending: ((CLLocationCoordinate2D?) -> Void)?
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+    }
+
+    /// done вызывается один раз на главном потоке: координата или nil (нет доступа/не определилось).
+    func request(done: @escaping (CLLocationCoordinate2D?) -> Void) {
+        pending = done
+        handle(manager.authorizationStatus)
+    }
+
+    private func handle(_ status: CLAuthorizationStatus) {
+        guard pending != nil else { return }
+        switch status {
+        case .notDetermined:
+            manager.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways:
+            manager.requestLocation()
+        default:
+            finish(nil)
+        }
+    }
+
+    private func finish(_ c: CLLocationCoordinate2D?) {
+        let cb = pending
+        pending = nil
+        cb?(c)
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        if manager.authorizationStatus != .notDetermined { handle(manager.authorizationStatus) }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        finish(locations.last?.coordinate)
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        finish(nil)
+    }
+}
+
 @MainActor
 final class CityPostEditModel: ObservableObject {
     @Published var topic: String = "news"
@@ -90,6 +139,16 @@ final class CityPostEditModel: ObservableObject {
     @Published var days = 3
     @Published var busy = false
     @Published var error: String?
+    // А5457: место поста. placeTouched == false при правке — ключ place в PUT не уходит.
+    @Published var placeLat: Double?
+    @Published var placeLng: Double?
+    @Published var placeLabel: String = ""
+    @Published var placeTouched = false
+    @Published var shopLat: Double?
+    @Published var shopLng: Double?
+    @Published var locating = false
+    private let locator = CityLocator()
+    let placeLabelLimit = 80
 
     let editing: CityPost?
     let textLimit = 2000
@@ -102,7 +161,81 @@ final class CityPostEditModel: ObservableObject {
             photos = (p.photos ?? []).map {
                 CityDraftPhoto(photoId: $0.photoId, url: API.imageURL($0.thumb ?? $0.card), image: nil)
             }
+            if let pl = p.place, let la = pl.lat, let ln = pl.lng {
+                placeLat = la
+                placeLng = ln
+                placeLabel = pl.label ?? ""
+            }
         }
+    }
+
+    var hasPlace: Bool { placeLat != nil && placeLng != nil }
+
+    /// Координаты заведения из настроек — для кнопки «У заведения». Нет — кнопка скрыта.
+    func loadShopCoords() async {
+        guard let s = try? await API.shared.settings(), let shop = s.shop else { return }
+        guard let la = shop.lat, let ln = shop.lng else { return }
+        let d1 = NSDecimalNumber(decimal: la).doubleValue
+        let d2 = NSDecimalNumber(decimal: ln).doubleValue
+        if Self.coordOk(d1, d2) {
+            shopLat = d1
+            shopLng = d2
+        }
+    }
+
+    static func coordOk(_ lat: Double, _ lng: Double) -> Bool {
+        if lat < -90 || lat > 90 || lng < -180 || lng > 180 { return false }
+        return !(abs(lat) < 1e-9 && abs(lng) < 1e-9)
+    }
+
+    func useShopPlace() {
+        guard let la = shopLat, let ln = shopLng else { return }
+        placeLat = la
+        placeLng = ln
+        placeTouched = true
+    }
+
+    func clearPlace() {
+        placeLat = nil
+        placeLng = nil
+        placeLabel = ""
+        placeTouched = true
+    }
+
+    func locateMe() {
+        if locating { return }
+        locating = true
+        error = nil
+        locator.request { [weak self] coord in
+            Task { @MainActor in
+                guard let self = self else { return }
+                self.locating = false
+                if let c = coord, Self.coordOk(c.latitude, c.longitude) {
+                    self.placeLat = c.latitude
+                    self.placeLng = c.longitude
+                    self.placeTouched = true
+                } else {
+                    self.error = "Не удалось определить местоположение. Проверьте доступ к геолокации в настройках."
+                }
+            }
+        }
+    }
+
+    /// Тело place: nil — ключ не слать; NSNull — «убрать»; словарь — задать.
+    private func placeBodyValue() -> Any? {
+        var obj: [String: Any]?
+        if let la = placeLat, let ln = placeLng, Self.coordOk(la, ln) {
+            var d: [String: Any] = ["lat": la, "lng": ln]
+            let l = placeLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !l.isEmpty { d["label"] = String(l.prefix(placeLabelLimit)) }
+            obj = d
+        }
+        if editing != nil {
+            if !placeTouched { return nil }
+            if let o = obj { return o }
+            return NSNull()
+        }
+        return obj
     }
 
     var isPollPost: Bool { editing?.poll != nil }
@@ -149,13 +282,16 @@ final class CityPostEditModel: ObservableObject {
             }
             let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if let post = editing {
-                let body: [String: Any?] = ["text": clean, "topic": isPollPost ? "poll" : topic, "photo_ids": ids]
+                var body: [String: Any?] = ["text": clean, "topic": isPollPost ? "poll" : topic, "photo_ids": ids]
+                if !isPollPost, let pv = placeBodyValue() { body["place"] = pv }
                 _ = try await API.shared.updateCityPost(id: post.id, body: body)
             } else {
                 var body: [String: Any?] = ["text": clean, "topic": withPoll ? "poll" : topic, "photo_ids": ids]
                 if withPoll {
                     let poll: [String: Any] = ["options": trimmedOptions, "closes_in_days": days]
                     body["poll"] = poll
+                } else if let pv = placeBodyValue() {
+                    body["place"] = pv
                 }
                 _ = try await API.shared.createCityPost(body: body)
             }
@@ -196,6 +332,9 @@ struct CityPostEditView: View {
                 }
                 textSection
                 photosSection
+                if !model.withPoll && !model.isPollPost {
+                    placeSection
+                }
                 if model.editing == nil {
                     pollSection
                 }
@@ -214,6 +353,7 @@ struct CityPostEditView: View {
             .scrollContentBackground(.hidden)
             .background(Brand.bg.ignoresSafeArea())
             .onAppear { pickFirstTopicIfNeeded() }
+            .task { await model.loadShopCoords() }
             .navigationTitle(model.editing == nil ? "Новый пост" : "Правка поста")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -312,6 +452,44 @@ struct CityPostEditView: View {
             .buttonStyle(.plain)
             .padding(3)
         }
+    }
+
+    private var placeHint: String {
+        let t = model.topic
+        if t == "lost" || t == "found" || t == "event" { return "Укажите место — так быстрее найдут" }
+        return "Место необязательно. Его увидят в ленте под текстом поста."
+    }
+
+    private var placeSection: some View {
+        Section {
+            if model.hasPlace {
+                Text("\u{1F4CD} Место выбрано").font(.subheadline).foregroundColor(Brand.text)
+            }
+            if model.shopLat != nil && model.shopLng != nil {
+                Button("У заведения") { model.useShopPlace() }
+            }
+            Button(model.locating ? "Определяем…" : "Где я сейчас") { model.locateMe() }
+                .disabled(model.locating)
+            if model.hasPlace {
+                TextField("Подпись места", text: placeLabelBinding)
+                Button("Убрать место", role: .destructive) { model.clearPlace() }
+            }
+        } header: {
+            Text("Место")
+        } footer: {
+            Text(placeHint)
+        }
+        .listRowBackground(Brand.card)
+    }
+
+    private var placeLabelBinding: Binding<String> {
+        Binding<String>(
+            get: { model.placeLabel },
+            set: { newValue in
+                model.placeLabel = String(newValue.prefix(model.placeLabelLimit))
+                model.placeTouched = true
+            }
+        )
     }
 
     @ViewBuilder

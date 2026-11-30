@@ -70,6 +70,30 @@ struct CityPoll: Decodable {
     }
 }
 
+/// Место поста (А5457): {lat, lng, label?}. Координаты — числами, но принимаем и строки.
+struct CityPlace: Decodable {
+    @LenientDouble var lat: Double?
+    @LenientDouble var lng: Double?
+    var label: String?
+
+    enum CodingKeys: String, CodingKey {
+        case lat, lng, label
+    }
+}
+
+/// Область отключения официального поста (А5457): {kind, radius_m, from?, to?}.
+struct CityOutage: Decodable {
+    var kind: String?               // water | power | gas | road | other
+    @LenientInt var radiusM: Int?
+    var from: String?
+    var to: String?
+
+    enum CodingKeys: String, CodingKey {
+        case kind, from, to
+        case radiusM = "radius_m"
+    }
+}
+
 struct CityPost: Decodable, Identifiable {
     @LenientInt var postId: Int?
     @LenientInt var cityId: Int?
@@ -89,9 +113,12 @@ struct CityPost: Decodable, Identifiable {
     var shareUrl: String?
     @LenientBool var pinned: Bool?
     var poll: CityPoll?
+    /// А5457: старый сервер ключей не шлёт — nil.
+    var place: CityPlace?
+    var outage: CityOutage?
 
     enum CodingKeys: String, CodingKey {
-        case author, topic, text, photos, status, pinned, poll
+        case author, topic, text, photos, status, pinned, poll, place, outage
         case postId = "id"
         case cityId = "city_id"
         case topicLabel = "topic_label"
@@ -105,6 +132,36 @@ struct CityPost: Decodable, Identifiable {
         case shareUrl = "share_url"
     }
     var id: Int { postId ?? 0 }
+}
+
+extension CityPost {
+    /// «📍 подпись» или «📍 Место указано»; nil — места нет.
+    var placeLine: String? {
+        guard let p = place else { return nil }
+        let l = (p.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let pin = "\u{1F4CD}"
+        return l.isEmpty ? "\(pin) Место указано" : "\(pin) \(l)"
+    }
+
+    /// «Отключение: вода · до 2026-12-01 18:00»; nil — не отключение.
+    var outageLine: String? {
+        guard let o = outage else { return nil }
+        var kind = "другое"
+        switch o.kind ?? "" {
+        case "water": kind = "вода"
+        case "power": kind = "свет"
+        case "gas": kind = "газ"
+        case "road": kind = "дорога"
+        default: break
+        }
+        var line = "Отключение: \(kind)"
+        let to = (o.to ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !to.isEmpty {
+            let shown = String(to.prefix(16)).replacingOccurrences(of: "T", with: " ")
+            line += " · до \(shown)"
+        }
+        return line
+    }
 }
 
 struct CityComment: Decodable, Identifiable {

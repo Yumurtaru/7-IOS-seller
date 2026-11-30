@@ -42,6 +42,7 @@ targets:
         CFBundleShortVersionString: "1.0.9"
         NSCameraUsageDescription: "Камера нужна для фото товаров и мастеров и для сканирования штрихкодов"
         NSPhotoLibraryUsageDescription: "Галерея нужна для загрузки фото товаров и мастеров"
+        NSLocationWhenInUseUsageDescription: "Геолокация нужна, чтобы указать место у поста ленты города. Только по вашему нажатию."
         UILaunchScreen:
           UIColorName: LaunchBG
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

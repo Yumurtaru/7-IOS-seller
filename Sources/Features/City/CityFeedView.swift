@@ -281,6 +281,12 @@ struct CityPostRow: View {
                 .font(.subheadline)
                 .foregroundColor(Brand.text)
                 .lineLimit(4)
+            if let pl = post.placeLine {
+                Text(pl).font(.caption).foregroundColor(Brand.muted)
+            }
+            if let ol = post.outageLine {
+                Text(ol).font(.caption.weight(.bold)).foregroundColor(Brand.text)
+            }
             photosStrip
             if let poll = post.poll, let options = poll.options, !options.isEmpty {
                 let tail: String = (poll.closed ?? false) ? " · завершён" : ""
