@@ -382,9 +382,13 @@ struct BoostInfo: Decodable {
     @LenientDecimal var priceDayShop: Decimal?
     @LenientDecimal var priceDayProduct: Decimal?
     @LenientDecimal var balance: Decimal?
+    /// Сервер (А5294): у сотрудника без права «Финансы» balance = 0 и balance_hidden = true —
+    /// тогда баланс и подсказку «не хватает — пополните» не показываем.
+    @LenientBool var balanceHidden: Bool?
 
     enum CodingKeys: String, CodingKey {
         case balance
+        case balanceHidden = "balance_hidden"
         case shopBoostUntil = "shop_boost_until"
         case shopBoostActive = "shop_boost_active"
         case priceDayShop = "price_day_shop"
@@ -396,8 +400,10 @@ struct BoostAck: Decodable {
     var boostUntil: String?
     @LenientDecimal var charged: Decimal?
     @LenientDecimal var balance: Decimal?
+    @LenientBool var balanceHidden: Bool?
     enum CodingKeys: String, CodingKey {
         case charged, balance
+        case balanceHidden = "balance_hidden"
         case boostUntil = "boost_until"
     }
 }

@@ -162,7 +162,9 @@ struct BoostView: View {
                     .font(.subheadline)
                     .foregroundColor(Brand.muted)
             }
-            InfoRow(label: "Баланс кошелька", value: Money.rub(info.balance))
+            if info.balanceHidden != true {
+                InfoRow(label: "Баланс кошелька", value: Money.rub(info.balance))
+            }
         }
     }
 
@@ -229,7 +231,7 @@ struct BoostView: View {
                 Text("Организация сейчас не показывается клиентам (не опубликована или на паузе) — продвижение станет доступно, когда она появится на витрине.")
                     .font(.caption)
                     .foregroundColor(Brand.amber)
-            } else if let bal = info.balance, totalCost > 0, bal < totalCost {
+            } else if info.balanceHidden != true, let bal = info.balance, totalCost > 0, bal < totalCost {
                 // Нулевой кошелёк новой организации: причину отказа (402) видно заранее.
                 Text("На кошельке не хватает \(Money.rub(totalCost - bal)) — пополните его в разделе «Кошелёк».")
                     .font(.caption)
