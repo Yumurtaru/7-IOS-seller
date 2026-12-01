@@ -15,6 +15,15 @@ enum ShopPin {
         return !(lat == 0 && lng == 0)   // 0/0 сервер считает «не указано»
     }
 
+    /// Адресная строка из геокода: «улица, дом, город»; нет данных — nil (тогда показываем координаты).
+    static func addressLine(_ p: CLPlacemark?) -> String? {
+        guard let p = p else { return nil }
+        var street = [p.thoroughfare, p.subThoroughfare].compactMap { $0 }.joined(separator: " ")
+        if street.isEmpty { street = p.name ?? "" }
+        let parts = [street, p.locality ?? ""].filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
     static func format(_ lat: Double, _ lng: Double) -> String {
         String(format: "%.5f, %.5f", lat, lng)
     }
@@ -142,6 +151,7 @@ struct PinMapTarget {
 
 struct PinMapView: UIViewRepresentable {
     let target: PinMapTarget?
+    var mapType: MKMapType = .standard
     let onCenter: (CLLocationCoordinate2D) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onCenter: onCenter) }
@@ -154,12 +164,15 @@ struct PinMapView: UIViewRepresentable {
         map.delegate = context.coordinator
         map.showsCompass = true
         map.isRotateEnabled = false
+        map.showsUserLocation = true   // синяя точка «я»; разрешение не запрашивает
+        map.mapType = mapType
         apply(target, to: map, coordinator: context.coordinator)
         return map
     }
 
     func updateUIView(_ map: MKMapView, context: Context) {
         context.coordinator.onCenter = onCenter
+        if map.mapType != mapType { map.mapType = mapType }
         apply(target, to: map, coordinator: context.coordinator)
     }
 
@@ -200,9 +213,13 @@ final class ShopPinPickerModel: ObservableObject {
     @Published var locating = false
     @Published var geocoding = false
     @Published var done = false
+    @Published var address: String?          // адрес под перекрестием (reverse-геокод)
+    @Published var reducedAccuracy = false   // «Приблизительно»: нужна точная геопозиция
 
     private let locator = CityLocator(accuracy: kCLLocationAccuracyNearestTenMeters)
     private let geocoder = CLGeocoder()
+    private let reverseGeocoder = CLGeocoder()   // отдельный: CLGeocoder — один запрос за раз
+    private var addrTask: Task<Void, Never>?
     private var started = false
     /// Город магазина: центр (подсказка геокодеру и старт карты) и название (в строку запроса).
     private var cityCenter: CLLocationCoordinate2D?
@@ -214,6 +231,7 @@ final class ShopPinPickerModel: ObservableObject {
     func start(pin: (Double, Double)?, address: String, cityId: Int?) async {
         guard !started else { return }
         started = true
+        refreshAccuracy()
         if let p = pin {
             show(CLLocationCoordinate2D(latitude: p.0, longitude: p.1), meters: 300)
             return
@@ -265,8 +283,44 @@ final class ShopPinPickerModel: ObservableObject {
         return fallbackCenter == nil
     }
 
+    /// Приблизительная геопозиция (iOS 14+): разрешение есть, но «Точное местоположение» выключено.
+    func refreshAccuracy() {
+        let m = CLLocationManager()
+        let s = m.authorizationStatus
+        let granted = (s == .authorizedWhenInUse || s == .authorizedAlways)
+        reducedAccuracy = granted && m.accuracyAuthorization == .reducedAccuracy
+    }
+
+    /// Адрес под перекрестием: через ~0,4 с после остановки карты, предыдущий запрос отменяется.
+    private func scheduleAddress(_ c: CLLocationCoordinate2D) {
+        addrTask?.cancel()
+        guard ShopPin.isValid(c.latitude, c.longitude) else { address = nil; return }
+        let t: Task<Void, Never> = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            if Task.isCancelled { return }
+            guard let self = self else { return }
+            await self.reverse(c)
+        }
+        addrTask = t
+    }
+
+    private func reverse(_ c: CLLocationCoordinate2D) async {
+        let g = reverseGeocoder
+        g.cancelGeocode()
+        let loc = CLLocation(latitude: c.latitude, longitude: c.longitude)
+        let line: String? = await withCheckedContinuation { cont in
+            g.reverseGeocodeLocation(loc, preferredLocale: Locale(identifier: "ru_RU")) { marks, _ in
+                cont.resume(returning: ShopPin.addressLine(marks?.first))
+            }
+        }
+        if Task.isCancelled { return }
+        address = line   // нет сети/не нашли — nil: покажем координаты
+    }
+
     func centerChanged(_ c: CLLocationCoordinate2D) {
         center = c
+        address = nil
+        scheduleAddress(c)
         if let f = fallbackCenter,
            CLLocation(latitude: f.latitude, longitude: f.longitude)
             .distance(from: CLLocation(latitude: c.latitude, longitude: c.longitude)) > 50 {
@@ -278,6 +332,8 @@ final class ShopPinPickerModel: ObservableObject {
         fallbackCenter = nil
         target = PinMapTarget(coordinate: c, meters: meters)
         center = c
+        address = nil
+        scheduleAddress(c)
     }
 
     /// true — нашли и карта переехала. Запрос «<город>, <адрес>», подсказка — круг 30 км
@@ -345,6 +401,7 @@ final class ShopPinPickerModel: ObservableObject {
             Task { @MainActor in
                 guard let self = self else { return }
                 self.locating = false
+                self.refreshAccuracy()
                 if let c = coord, ShopPin.isValid(c.latitude, c.longitude) {
                     self.show(c, meters: 200)
                     if let acc = self.locator.lastAccuracy, acc > 100 {
@@ -362,18 +419,48 @@ struct ShopPinPickerView: View {
     @ObservedObject var vm: ShopSettingsViewModel
     @StateObject private var model = ShopPinPickerModel()
     @Environment(\.dismiss) private var dismiss
+    @State private var hybrid = false
+    @State private var confirmRemove = false
 
     var body: some View {
         // Карта БЕЗ ignoresSafeArea снизу: панель (safeAreaInset) сужает карту, и перекрестие,
         // стоящее оверлеем по центру карты, = centerCoordinate, который мы сохраняем.
-        PinMapView(target: model.target) { c in
+        PinMapView(target: model.target, mapType: hybrid ? .hybrid : .standard) { c in
             model.centerChanged(c)
         }
         .overlay(crosshair)
+        .overlay(alignment: .topTrailing) { typeSwitch }
         .safeAreaInset(edge: .bottom, spacing: 0) { controls }
         .navigationTitle("Точка на карте")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.start(pin: startPin, address: vm.address, cityId: vm.cityId) }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            model.refreshAccuracy()   // вернулись из Настроек — переспросить точность
+        }
+        .confirmationDialog("Убрать точку заведения с карты?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Убрать точку", role: .destructive) { startRemove() }
+            Button("Отмена", role: .cancel) { }
+        }
+    }
+
+    /// Стандарт / гибрид (спутник).
+    private var typeSwitch: some View {
+        Picker("Вид карты", selection: $hybrid) {
+            Text("Схема").tag(false)
+            Text("Спутник").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .frame(width: 170)
+        .padding(8)
+    }
+
+    private func startRemove() {
+        Task { await removePoint() }
+    }
+
+    private func openAppSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url, options: [:], completionHandler: nil)
     }
 
     private var startPin: (Double, Double)? {
@@ -398,9 +485,19 @@ struct ShopPinPickerView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Передвиньте карту, чтобы маркер стоял на входе в заведение")
                 .font(.footnote).foregroundColor(Brand.muted)
-            if let c = model.center {
+            if let a = model.address {
+                Text(a).font(.footnote.weight(.semibold)).foregroundColor(Brand.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let c = model.center {
                 Text(ShopPin.format(c.latitude, c.longitude))
                     .font(.footnote.weight(.semibold)).foregroundColor(Brand.text)
+            }
+            if model.reducedAccuracy {
+                Text("Разрешите точное местоположение")
+                    .font(.footnote).foregroundColor(Color.orange)
+                Button { openAppSettings() } label: {
+                    Text("Открыть настройки").font(.footnote.weight(.semibold))
+                }
             }
             if let n = model.note {
                 Text(n).font(.footnote).foregroundColor(Color.orange)
@@ -439,7 +536,7 @@ struct ShopPinPickerView: View {
             .buttonStyle(.borderedProminent).tint(Brand.accent)
             .disabled(busyNow || !canSave)
             if vm.pinLat != nil {
-                Button(role: .destructive) { Task { await removePoint() } } label: {
+                Button(role: .destructive) { confirmRemove = true } label: {
                     Text("Убрать точку").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
