@@ -410,7 +410,7 @@ struct OrdersView: View {
                     FilterChip(title: "📅 Любой день", selected: false) { showDatePicker = true }
                 }
                 ForEach(Self.paymentChipValues, id: \.self) { value in
-                    FilterChip(title: value.map { PaymentLabels.type($0) } ?? "Любая оплата",
+                    FilterChip(title: value.map { $0 == "card_courier" ? "Карта" : PaymentLabels.type($0) } ?? "Любая оплата",
                                selected: vm.paymentFilter == value) {
                         vm.paymentFilter = value
                     }
@@ -505,7 +505,7 @@ struct OrderRow: View {
             HStack(spacing: 8) {
                 Label(PaymentLabels.delivery(order.deliveryType),
                       systemImage: order.deliveryType == "delivery" ? "bicycle" : "bag")
-                Label(PaymentLabels.type(order.paymentType), systemImage: "creditcard")
+                Label(PaymentLabels.type(order.paymentType, delivery: order.deliveryType), systemImage: "creditcard")
                 if order.paymentStatus == "paid" {
                     StatusBadge(text: "Оплачен", color: Brand.green)
                 }

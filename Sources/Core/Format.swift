@@ -350,6 +350,13 @@ enum PaymentLabels {
         default: return s ?? "—"
         }
     }
+    /// Способ оплаты ЗАКАЗА с учётом способа получения. Касса пишет оплату картой
+    /// на месте тем же payment_type = card_courier, и заказ «В зале», оплаченный
+    /// картой на кассе, подписывался «Карта курьеру». Курьер есть только у доставки.
+    static func type(_ s: String?, delivery: String?) -> String {
+        if s == "card_courier" && delivery != "delivery" { return "Карта" }
+        return type(s)
+    }
     static func status(_ s: String?) -> String {
         switch s {
         case "paid": return "Оплачен"
