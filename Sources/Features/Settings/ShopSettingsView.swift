@@ -31,6 +31,11 @@ final class ShopSettingsViewModel: ObservableObject {
     @Published var inn = ""
     @Published var orgType = "ip"
     @Published var logoPath: String?
+    /// Точка заведения на «Карте города» (shop.lat/lng). nil — не указана (или 0/0).
+    @Published var pinLat: Double?
+    @Published var pinLng: Double?
+    /// Город магазина (shop.city_id) — центр карты выбора точки, когда точки нет.
+    private(set) var cityId: Int?
     @Published var returnWindowHours = 24
     @Published var telegramChatId = ""
     /// Чат Telegram, как его отдал сервер: сотрудник (не владелец) шлёт его же —
@@ -84,6 +89,8 @@ final class ShopSettingsViewModel: ObservableObject {
                 inn = shop.inn ?? ""
                 orgType = shop.orgType ?? "ip"
                 logoPath = shop.logo
+                applyPin(shop.lat, shop.lng)
+                cityId = shop.cityId
                 returnWindowHours = shop.returnWindowHours ?? 24
                 loadedMain = mainValues()
             }
@@ -162,6 +169,47 @@ final class ShopSettingsViewModel: ObservableObject {
         if success != nil && !kept.isEmpty {
             let names = kept.compactMap { labels[$0] }.map { "«\($0)»" }.joined(separator: ", ")
             success = "Сохранено. Пустые поля " + names + " сервер не очищает — оставлены прежние значения"
+        }
+    }
+
+    /// Координаты с сервера (число или строка — LenientDecimal): пусто и 0/0 — «точки нет».
+    private func applyPin(_ lat: Decimal?, _ lng: Decimal?) {
+        guard let la = lat, let ln = lng else { pinLat = nil; pinLng = nil; return }
+        let a = NSDecimalNumber(decimal: la).doubleValue
+        let b = NSDecimalNumber(decimal: ln).doubleValue
+        if ShopPin.isValid(a, b) { pinLat = a; pinLng = b } else { pinLat = nil; pinLng = nil }
+    }
+
+    /// «Сохранить точку»: только lat/lng. nil — успех, иначе текст отказа (422 по lat/lng — текст сервера).
+    func savePin(lat: Double, lng: Double) async -> String? {
+        guard !saving else { return "Подождите, идёт сохранение" }
+        guard ShopPin.isValid(lat, lng) else { return "Укажите точку на карте" }
+        saving = true
+        defer { saving = false }
+        let la = (lat * 1_000_000).rounded() / 1_000_000
+        let ln = (lng * 1_000_000).rounded() / 1_000_000
+        do {
+            _ = try await API.shared.saveSettingsMain(fields: ["lat": la, "lng": ln])
+            pinLat = la
+            pinLng = ln
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// «Убрать точку»: clear: ["coords"].
+    func clearPin() async -> String? {
+        guard !saving else { return "Подождите, идёт сохранение" }
+        saving = true
+        defer { saving = false }
+        do {
+            _ = try await API.shared.saveSettingsMain(fields: ["clear": ["coords"]])
+            pinLat = nil
+            pinLng = nil
+            return nil
+        } catch {
+            return error.localizedDescription
         }
     }
 
@@ -315,6 +363,7 @@ struct ShopSettingsView: View {
             statusSection
             logoSection
             mainSection
+            pinSection
             Section {
                 NavigationLink { PaymentSettingsView() } label: {
                     Label("Способы оплаты", systemImage: "creditcard")
@@ -450,6 +499,28 @@ struct ShopSettingsView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundColor(Brand.accent)
                 .disabled(!vm.canSaveFields || vm.saving || vm.uploadingLogo)
+        }
+        .listRowBackground(Brand.card)
+    }
+
+    // ── Точка на карте ───────────────────────────────────────────────────────
+    private var pinSection: some View {
+        Section {
+            if let la = vm.pinLat, let ln = vm.pinLng {
+                Text("Точка указана: \(ShopPin.format(la, ln))")
+                    .font(.subheadline).foregroundColor(Brand.green)
+            } else {
+                Text("Точка не указана — заведения нет на «Карте города»")
+                    .font(.subheadline).foregroundColor(Color.orange)
+            }
+            NavigationLink {
+                ShopPinPickerView(vm: vm)
+            } label: {
+                Label("Точка на карте", systemImage: "mappin.and.ellipse")
+            }
+            .disabled(!vm.canSaveFields)
+        } header: {
+            Text("Точка на карте")
         }
         .listRowBackground(Brand.card)
     }

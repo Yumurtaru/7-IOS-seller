@@ -92,8 +92,18 @@ final class CityLocator: NSObject, CLLocationManagerDelegate {
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
     }
 
+    /// Точнее обычного (точка заведения на карте). Пост ленты — прежние 100 м.
+    convenience init(accuracy: CLLocationAccuracy) {
+        self.init()
+        manager.desiredAccuracy = accuracy
+    }
+
     /// done вызывается один раз на главном потоке: координата или nil (нет доступа/не определилось).
+    /// Точность последнего определения, м (для выбора точки заведения). nil — не определено.
+    private(set) var lastAccuracy: Double?
+
     func request(done: @escaping (CLLocationCoordinate2D?) -> Void) {
+        lastAccuracy = nil
         pending = done
         handle(manager.authorizationStatus)
     }
@@ -121,6 +131,7 @@ final class CityLocator: NSObject, CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        if let l = locations.last, l.horizontalAccuracy >= 0 { lastAccuracy = l.horizontalAccuracy }
         finish(locations.last?.coordinate)
     }
 

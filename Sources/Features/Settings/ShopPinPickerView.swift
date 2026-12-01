@@ -1,0 +1,380 @@
+import SwiftUI
+import MapKit
+import CoreLocation
+
+// ============================================================================
+//  «Точка на карте» заведения: карта на весь экран, перекрестие по центру,
+//  точка = центр карты. Сохранение — POST /api/seller/settings/main (только lat/lng
+//  или clear:["coords"]). deploymentTarget 16 — поэтому MKMapView, а не SwiftUI Map.
+// ============================================================================
+
+enum ShopPin {
+    static func isValid(_ lat: Double, _ lng: Double) -> Bool {
+        guard lat.isFinite, lng.isFinite else { return false }
+        if abs(lat) > 90 || abs(lng) > 180 { return false }
+        return !(lat == 0 && lng == 0)   // 0/0 сервер считает «не указано»
+    }
+
+    static func format(_ lat: Double, _ lng: Double) -> String {
+        String(format: "%.5f, %.5f", lat, lng)
+    }
+}
+
+/// Город магазина для старта карты: центр (GET /api/v1/city-map) и название (GET /api/v1/cities).
+/// Обе ручки — гость, конверт v1 {success, data, error}. Любая ошибка (сеть, 404 feature_disabled,
+/// 422 city_required) — nil: карта стартует как раньше.
+enum ShopPinCity {
+    /// Запасной центр сервера (core/CityMap.php): у города нет координат — отдаётся Москва.
+    private static let serverFallback = CLLocationCoordinate2D(latitude: 55.7558, longitude: 37.6173)
+
+    private struct Center: Decodable {
+        @LenientDouble var lat: Double?
+        @LenientDouble var lng: Double?
+    }
+    private struct MapData: Decodable { let center: Center? }
+    private struct MapEnv: Decodable { let success: Bool?; let data: MapData? }
+
+    static func center(cityId: Int) async -> CLLocationCoordinate2D? {
+        guard cityId > 0, var comps = URLComponents(string: API.base + "/api/v1/city-map") else { return nil }
+        comps.queryItems = [URLQueryItem(name: "city_id", value: String(cityId)),
+                            URLQueryItem(name: "layers", value: "outages")]
+        guard let url = comps.url else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 10
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let res = try? await URLSession.shared.data(for: req),
+              (res.1 as? HTTPURLResponse)?.statusCode == 200,
+              let env = try? JSONDecoder().decode(MapEnv.self, from: res.0), env.success != false,
+              let la = env.data?.center?.lat, let ln = env.data?.center?.lng,
+              ShopPin.isValid(la, ln) else { return nil }
+        return CLLocationCoordinate2D(latitude: la, longitude: ln)
+    }
+
+    /// listed == false — список не получен (неизвестно); name == nil при listed — города нет среди активных.
+    static func name(cityId: Int) async -> (listed: Bool, name: String?) {
+        guard cityId > 0, let cities = try? await API.shared.poolCities(), !cities.isEmpty else { return (false, nil) }
+        let n = cities.first { $0.id == cityId }?.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (true, (n?.isEmpty ?? true) ? nil : n)
+    }
+
+    /// Центр, которому можно верить: запасная Москва сервера — только для самой Москвы;
+    /// город не в списке активных — сервер подставил бы другой город.
+    static func trusted(_ c: CLLocationCoordinate2D?, listed: Bool, name: String?) -> CLLocationCoordinate2D? {
+        guard let c = c else { return nil }
+        if listed && name == nil { return nil }
+        let isFallback = abs(c.latitude - serverFallback.latitude) < 1e-4 && abs(c.longitude - serverFallback.longitude) < 1e-4
+        if isFallback && !(name ?? "").lowercased().contains("москв") { return nil }
+        return c
+    }
+
+    /// «<город>, <адрес>», если город в адресе ещё не назван.
+    static func query(address: String, city: String?) -> String {
+        let a = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let city = city, !a.isEmpty, !a.lowercased().contains(city.lowercased()) else { return a }
+        return city + ", " + a
+    }
+}
+
+/// Команда «показать это место»: новый id — новое перемещение карты.
+struct PinMapTarget {
+    let id = UUID()
+    let coordinate: CLLocationCoordinate2D
+    let meters: Double
+}
+
+struct PinMapView: UIViewRepresentable {
+    let target: PinMapTarget?
+    let onCenter: (CLLocationCoordinate2D) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onCenter: onCenter) }
+
+    // Coordinator без явного @MainActor: делегат MapKit и так вызывается на главном потоке,
+    // а явная изоляция при неизолированном требовании протокола — ошибка в Swift 6.
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView()
+        map.delegate = context.coordinator
+        map.showsCompass = true
+        map.isRotateEnabled = false
+        apply(target, to: map, coordinator: context.coordinator)
+        return map
+    }
+
+    func updateUIView(_ map: MKMapView, context: Context) {
+        context.coordinator.onCenter = onCenter
+        apply(target, to: map, coordinator: context.coordinator)
+    }
+
+    private func apply(_ t: PinMapTarget?, to map: MKMapView, coordinator: Coordinator) {
+        guard let t = t, t.id != coordinator.lastTarget else { return }
+        coordinator.lastTarget = t.id
+        let region = MKCoordinateRegion(center: t.coordinate, latitudinalMeters: t.meters, longitudinalMeters: t.meters)
+        // setRegion может сразу вызвать regionDidChange — внутри обновления SwiftUI публиковать
+        // нельзя; центр модель уже знает (show), этот вызов пропускаем.
+        coordinator.applying = true
+        map.setRegion(region, animated: false)
+        coordinator.applying = false
+    }
+
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        var onCenter: (CLLocationCoordinate2D) -> Void
+        var lastTarget: UUID?
+        var applying = false
+
+        init(onCenter: @escaping (CLLocationCoordinate2D) -> Void) {
+            self.onCenter = onCenter
+        }
+
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            guard !applying else { return }
+            onCenter(mapView.centerCoordinate)
+        }
+    }
+}
+
+@MainActor
+final class ShopPinPickerModel: ObservableObject {
+    @Published var target: PinMapTarget?
+    @Published var center: CLLocationCoordinate2D?
+    @Published var note: String?        // подсказка / предупреждение (оранжевая)
+    @Published var error: String?       // отказ сервера
+    @Published var busy = false
+    @Published var locating = false
+    @Published var geocoding = false
+    @Published var done = false
+
+    private let locator = CityLocator(accuracy: kCLLocationAccuracyNearestTenMeters)
+    private let geocoder = CLGeocoder()
+    private var started = false
+    /// Город магазина: центр (подсказка геокодеру и старт карты) и название (в строку запроса).
+    private var cityCenter: CLLocationCoordinate2D?
+    private var cityName: String?
+
+    /// Старт: точка магазина → иначе геокод «<город>, <адрес>» рядом с центром города →
+    /// иначе центр города → иначе общий план (геолокация — только по кнопке).
+    func start(pin: (Double, Double)?, address: String, cityId: Int?) async {
+        guard !started else { return }
+        started = true
+        if let p = pin {
+            show(CLLocationCoordinate2D(latitude: p.0, longitude: p.1), meters: 300)
+            return
+        }
+        if let cid = cityId, cid > 0 {
+            geocoding = true
+            async let center = ShopPinCity.center(cityId: cid)
+            async let named = ShopPinCity.name(cityId: cid)
+            let (c, n) = await (center, named)
+            geocoding = false
+            cityName = n.name
+            cityCenter = ShopPinCity.trusted(c, listed: n.listed, name: n.name)
+        }
+        let q = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !q.isEmpty, await geocode(q) { return }
+        if let c = cityCenter {
+            // Центр города — двигать карту к заведению.
+            show(c, meters: 12_000)
+            fallbackCenter = c   // пока карту не сдвинули — сохранять нечего
+        } else {
+            // Общий план (Москва) — как раньше.
+            let general = CLLocationCoordinate2D(latitude: 55.75, longitude: 37.62)
+            show(general, meters: 1_500_000)
+            fallbackCenter = general
+        }
+        if !q.isEmpty { note = "Адрес не найден — передвиньте карту или нажмите «Я сейчас в заведении»" }
+    }
+
+    /// Общий план без точки: пока центр не сдвинули, «Сохранить» выключена.
+    private var fallbackCenter: CLLocationCoordinate2D?
+
+    var canSave: Bool {
+        guard let c = center, ShopPin.isValid(c.latitude, c.longitude) else { return false }
+        return fallbackCenter == nil
+    }
+
+    func centerChanged(_ c: CLLocationCoordinate2D) {
+        center = c
+        if let f = fallbackCenter,
+           CLLocation(latitude: f.latitude, longitude: f.longitude)
+            .distance(from: CLLocation(latitude: c.latitude, longitude: c.longitude)) > 50 {
+            fallbackCenter = nil
+        }
+    }
+
+    private func show(_ c: CLLocationCoordinate2D, meters: Double) {
+        fallbackCenter = nil
+        target = PinMapTarget(coordinate: c, meters: meters)
+        center = c
+    }
+
+    /// true — нашли и карта переехала. Запрос «<город>, <адрес>», подсказка — круг 30 км
+    /// вокруг центра города (без центра — без подсказки).
+    @discardableResult
+    private func geocode(_ address: String) async -> Bool {
+        geocoding = true
+        defer { geocoding = false }
+        let query = ShopPinCity.query(address: address, city: cityName)
+        let region = cityCenter.map { CLCircularRegion(center: $0, radius: 30_000, identifier: "shop-city") }
+        let g = geocoder
+        g.cancelGeocode()   // один запрос за раз (требование CLGeocoder)
+        // Колбэк — на главном потоке; наружу выходит только координата (Sendable).
+        let found: CLLocationCoordinate2D? = await withCheckedContinuation { cont in
+            g.geocodeAddressString(query, in: region, preferredLocale: Locale(identifier: "ru_RU")) { marks, _ in
+                cont.resume(returning: marks?.first?.location?.coordinate)
+            }
+        }
+        if let c = found, ShopPin.isValid(c.latitude, c.longitude) {
+            show(c, meters: 300)
+            return true
+        }
+        return false   // не нашли / нет сети — у вызывающего одна и та же подсказка
+    }
+
+    func findByAddress(_ address: String) {
+        guard !geocoding else { return }
+        let q = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else {
+            note = "Адрес не указан — введите его в «Основных» или передвиньте карту"
+            return
+        }
+        note = nil
+        error = nil
+        Task { @MainActor in
+            let ok = await self.geocode(q)
+            self.note = ok ? nil : "Адрес не найден — передвиньте карту или нажмите «Я сейчас в заведении»"
+        }
+    }
+
+    func locateMe() {
+        guard !locating else { return }
+        locating = true
+        note = nil
+        error = nil
+        locator.request { [weak self] coord in
+            Task { @MainActor in
+                guard let self = self else { return }
+                self.locating = false
+                if let c = coord, ShopPin.isValid(c.latitude, c.longitude) {
+                    self.show(c, meters: 200)
+                    if let acc = self.locator.lastAccuracy, acc > 100 {
+                        self.note = "Точность определения низкая (около \(Int(acc)) м). Проверьте, что маркер стоит на входе, и при необходимости передвиньте карту."
+                    }
+                } else {
+                    self.note = "Не удалось определить местоположение. Проверьте доступ к геолокации в настройках или передвиньте карту."
+                }
+            }
+        }
+    }
+}
+
+struct ShopPinPickerView: View {
+    @ObservedObject var vm: ShopSettingsViewModel
+    @StateObject private var model = ShopPinPickerModel()
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            PinMapView(target: model.target) { c in
+                model.centerChanged(c)
+            }
+            .ignoresSafeArea(edges: .bottom)
+            crosshair
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { controls }
+        .navigationTitle("Точка на карте")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await model.start(pin: startPin, address: vm.address, cityId: vm.cityId) }
+    }
+
+    private var startPin: (Double, Double)? {
+        if let la = vm.pinLat, let ln = vm.pinLng { return (la, ln) }
+        return nil
+    }
+
+    /// Перекрестие: центр карты = точка заведения.
+    private var crosshair: some View {
+        ZStack {
+            Circle().stroke(Brand.accent, lineWidth: 2).frame(width: 28, height: 28)
+            Rectangle().fill(Brand.accent).frame(width: 2, height: 44)
+            Rectangle().fill(Brand.accent).frame(width: 44, height: 2)
+        }
+        .shadow(color: Color.white.opacity(0.9), radius: 2)
+        .allowsHitTesting(false)
+    }
+
+    private var busyNow: Bool { model.busy || vm.saving }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Передвиньте карту, чтобы маркер стоял на входе в заведение")
+                .font(.footnote).foregroundColor(Brand.muted)
+            if let c = model.center {
+                Text(ShopPin.format(c.latitude, c.longitude))
+                    .font(.footnote.weight(.semibold)).foregroundColor(Brand.text)
+            }
+            if let n = model.note {
+                Text(n).font(.footnote).foregroundColor(Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let e = model.error {
+                Text(e).font(.footnote).foregroundColor(Brand.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Button { model.locateMe() } label: {
+                    HStack(spacing: 6) {
+                        if model.locating { ProgressView().controlSize(.small) }
+                        Text("Я сейчас в заведении").lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered).tint(Brand.accent)
+                .disabled(model.locating || model.geocoding || busyNow)   // одно перемещение карты за раз
+                Button { model.findByAddress(vm.address) } label: {
+                    HStack(spacing: 6) {
+                        if model.geocoding { ProgressView().controlSize(.small) }
+                        Text("Найти по адресу").lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered).tint(Brand.accent)
+                .disabled(model.geocoding || model.locating || busyNow)
+            }
+            Button { Task { await savePoint() } } label: {
+                HStack(spacing: 6) {
+                    if busyNow { ProgressView().controlSize(.small) }
+                    Text("Сохранить точку").frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.borderedProminent).tint(Brand.accent)
+            .disabled(busyNow || !canSave)
+            if vm.pinLat != nil {
+                Button(role: .destructive) { Task { await removePoint() } } label: {
+                    Text("Убрать точку").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(busyNow)
+            }
+        }
+        .padding(12)
+        .background(Brand.card)
+    }
+
+    private var canSave: Bool { model.canSave }
+
+    private func savePoint() async {
+        guard let c = model.center else { return }
+        model.busy = true
+        model.error = nil
+        let err = await vm.savePin(lat: c.latitude, lng: c.longitude)
+        model.busy = false
+        if let err = err { model.error = err } else { dismiss() }
+    }
+
+    private func removePoint() async {
+        model.busy = true
+        model.error = nil
+        let err = await vm.clearPin()
+        model.busy = false
+        if let err = err { model.error = err } else { dismiss() }
+    }
+}
