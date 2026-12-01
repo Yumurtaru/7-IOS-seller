@@ -392,10 +392,15 @@ struct OrderSummary: Decodable, Identifiable {
     /// «Найти в городе» (А5454): бронь — время и код выдачи. Старый сервер — nil.
     @LenientString var reserveUntil: String?
     @LenientString var reserveCode: String?
+    /// Аудит 01.12: «ЧЧ:ММ» брони по часам города и «бронь ещё держится». Старый сервер — nil (как раньше).
+    @LenientString var reserveUntilHm: String?
+    @LenientBool var reserveActive: Bool?
 
     enum CodingKeys: String, CodingKey {
         case reserveUntil = "reserve_until"
         case reserveCode = "reserve_code"
+        case reserveUntilHm = "reserve_until_hm"
+        case reserveActive = "reserve_active"
         case id, status, total, comment, client, lodging
         case clientComment = "client_comment"
         case paymentNote = "payment_note"
@@ -410,7 +415,7 @@ struct OrderSummary: Decodable, Identifiable {
     }
     var orderId: Int { id ?? 0 }
     /// «Бронь до 16:40 · код 4821» или nil, если заказ не бронь.
-    var reserveLabel: String? { ReserveLabel.text(until: reserveUntil, code: reserveCode, status: status) }
+    var reserveLabel: String? { ReserveLabel.text(until: reserveUntil, code: reserveCode, status: status, untilHm: reserveUntilHm, active: reserveActive) }
 
     /// П-26.7: подпись статуса — сначала status_title сервера (он знает тип
     /// организации и способ получения), иначе прежний словарь приложения.
@@ -493,10 +498,15 @@ struct OrderDetail: Decodable {
     /// «Найти в городе» (А5454): бронь — время и код выдачи (orders.reserve_*). Старый сервер — nil.
     @LenientString var reserveUntil: String?
     @LenientString var reserveCode: String?
+    /// Аудит 01.12: «ЧЧ:ММ» брони по часам города и «бронь ещё держится». Старый сервер — nil (как раньше).
+    @LenientString var reserveUntilHm: String?
+    @LenientBool var reserveActive: Bool?
 
     enum CodingKeys: String, CodingKey {
         case reserveUntil = "reserve_until"
         case reserveCode = "reserve_code"
+        case reserveUntilHm = "reserve_until_hm"
+        case reserveActive = "reserve_active"
         case leaveAtDoor = "leave_at_door"
         case recipientName = "recipient_name"
         case recipientPhone = "recipient_phone"

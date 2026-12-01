@@ -258,19 +258,26 @@ enum ReserveLabel {
     /// дата не сегодня — «Бронь до 01.12 16:40». Сравнение с now — по полям даты/времени, без поясов.
     static let activeStatuses: Set<String> = ["new", "accepted", "preparing", "ready"]
 
-    static func text(until: String?, code: String?, status: String? = nil, now: Date = Date()) -> String? {
+    /// Новый сервер (аудит 01.12): untilHm — «ЧЧ:ММ» по часам ГОРОДА (сырое until — в поясе сервера), active — бронь
+    /// ещё держится. Есть они — время из untilHm, «истекла» — по active, а не по часам телефона.
+    static func text(until: String?, code: String?, status: String? = nil, now: Date = Date(),
+                     untilHm: String? = nil, active: Bool? = nil) -> String? {
         let st = (status ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !st.isEmpty && !activeStatuses.contains(st) { return nil }
         guard let raw = until?.trimmingCharacters(in: .whitespacesAndNewlines), raw.count >= 16 else { return nil }
         if raw.hasPrefix("0000") { return nil }
+        if active == false { return "Бронь истекла" }
         let normalized = raw.replacingOccurrences(of: "T", with: " ")
         let parts = normalized.split(separator: " ")
         guard parts.count >= 2 else { return nil }
-        let hm = String(parts[1].prefix(5))
-        guard hm.count == 5 else { return nil }
+        let rawHm = String(parts[1].prefix(5))
+        guard rawHm.count == 5 else { return nil }
+        let srvHm = (untilHm ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let srvOk = srvHm.count == 5 && srvHm.split(separator: ":").compactMap({ Int($0) }).count == 2
+        let hm = srvOk ? srvHm : rawHm
         var datePart = ""
         let dmy = parts[0].split(separator: "-").compactMap { Int($0) }
-        let tm = hm.split(separator: ":").compactMap { Int($0) }
+        let tm = rawHm.split(separator: ":").compactMap { Int($0) }
         if dmy.count == 3, tm.count == 2 {
             // Григорианский явно: при японском/буддийском календаре в Настройках год был бы 8 или 2569.
             var cal = Calendar(identifier: .gregorian)
@@ -278,7 +285,7 @@ enum ReserveLabel {
             let n = cal.dateComponents([.year, .month, .day, .hour, .minute], from: now)
             let key = (((dmy[0] * 100 + dmy[1]) * 100 + dmy[2]) * 100 + tm[0]) * 100 + tm[1]
             let nowKey = ((((n.year ?? 0) * 100 + (n.month ?? 0)) * 100 + (n.day ?? 0)) * 100 + (n.hour ?? 0)) * 100 + (n.minute ?? 0)
-            if key < nowKey { return "Бронь истекла" }
+            if active != true && key < nowKey { return "Бронь истекла" }
             if dmy[0] != n.year || dmy[1] != n.month || dmy[2] != n.day {
                 datePart = String(format: "%02d.%02d ", dmy[2], dmy[1])
             }
@@ -293,7 +300,7 @@ enum ReserveLabel {
 
 extension OrderDetail {
     /// «Бронь до 16:40 · код 4821» или nil, если заказ не бронь.
-    var reserveLabel: String? { ReserveLabel.text(until: reserveUntil, code: reserveCode, status: status) }
+    var reserveLabel: String? { ReserveLabel.text(until: reserveUntil, code: reserveCode, status: status, untilHm: reserveUntilHm, active: reserveActive) }
 }
 
 /// GET|PUT /api/seller/city-find — настройка брони «Найти в городе» (А5454).
