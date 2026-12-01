@@ -698,6 +698,8 @@ struct CityReserveSettingsSection: View {
     @State private var hours = 2
     @State private var busy = false
     @State private var error: String?
+    /// Загрузка закончилась (успех, ошибка или раздел выключен): якорь-строка больше не нужна.
+    @State private var loadDone = false
 
     var body: some View {
         Group {
@@ -715,6 +717,12 @@ struct CityReserveSettingsSection: View {
                     Text("Покупатель бронирует товар в поиске по городу и забирает его в течение срока брони.")
                 }
                 .listRowBackground(Brand.card)
+            } else if !loadDone {
+                // Пустая Group не получает .task — нужен вид-якорь, пока идёт загрузка (потом убираем: пустая строка Form).
+                Color.clear.frame(height: 0)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
         }
         .errorAlert($error)
@@ -723,6 +731,7 @@ struct CityReserveSettingsSection: View {
 
     private func load() async {
         if settings != nil { return }
+        defer { if !Task.isCancelled { loadDone = true } }
         guard let st = try? await API.shared.cityFindSettings() else { return }
         allow = st.allowReserve ?? true
         hours = min(24, max(1, st.reserveHours ?? 2))

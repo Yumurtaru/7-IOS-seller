@@ -410,7 +410,7 @@ struct OrderSummary: Decodable, Identifiable {
     }
     var orderId: Int { id ?? 0 }
     /// «Бронь до 16:40 · код 4821» или nil, если заказ не бронь.
-    var reserveLabel: String? { ReserveLabel.text(until: reserveUntil, code: reserveCode) }
+    var reserveLabel: String? { ReserveLabel.text(until: reserveUntil, code: reserveCode, status: status) }
 
     /// П-26.7: подпись статуса — сначала status_title сервера (он знает тип
     /// организации и способ получения), иначе прежний словарь приложения.

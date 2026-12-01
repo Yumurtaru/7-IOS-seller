@@ -364,13 +364,12 @@ struct ShopPinPickerView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ZStack {
-            PinMapView(target: model.target) { c in
-                model.centerChanged(c)
-            }
-            .ignoresSafeArea(edges: .bottom)
-            crosshair
+        // Карта БЕЗ ignoresSafeArea снизу: панель (safeAreaInset) сужает карту, и перекрестие,
+        // стоящее оверлеем по центру карты, = centerCoordinate, который мы сохраняем.
+        PinMapView(target: model.target) { c in
+            model.centerChanged(c)
         }
+        .overlay(crosshair)
         .safeAreaInset(edge: .bottom, spacing: 0) { controls }
         .navigationTitle("Точка на карте")
         .navigationBarTitleDisplayMode(.inline)
@@ -448,7 +447,7 @@ struct ShopPinPickerView: View {
             }
         }
         .padding(12)
-        .background(Brand.card)
+        .background(Brand.card.ignoresSafeArea(edges: .bottom))
     }
 
     private var canSave: Bool { model.canSave }
