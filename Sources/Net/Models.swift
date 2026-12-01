@@ -1475,11 +1475,34 @@ struct ReturnOrderItem: Decodable, Identifiable {
 /// (старый сервер) — nil. Любой другой вид ответа не роняет сохранение.
 struct SettingsMainAck: Decodable {
     let cleared: [String]?
-    enum CodingKeys: String, CodingKey { case cleared }
+    /// А5458: точка заведения после сохранения. nil — старый сервер (или разбор не удался).
+    let geo: ShopGeoState?
+    enum CodingKeys: String, CodingKey { case cleared, geo }
     init(from decoder: Decoder) throws {
         let c = try? decoder.container(keyedBy: CodingKeys.self)
         cleared = (try? c?.decodeIfPresent([String].self, forKey: .cleared)) ?? nil
+        geo = (try? c?.decodeIfPresent(ShopGeoState.self, forKey: .geo)) ?? nil
     }
+}
+
+/// geo из ответа settings/main: числа (или строки) lat/lng; source: manual|geocoder; precision: house|street|manual.
+struct ShopGeoState: Decodable {
+    @LenientDouble var lat: Double?
+    @LenientDouble var lng: Double?
+    var source: String?
+    var precision: String?
+    enum CodingKeys: String, CodingKey { case lat, lng, source, precision }
+}
+
+/// GET /api/seller/settings/geocode → data (А5458). Ничего не сохраняет.
+struct ShopGeocodeResult: Decodable {
+    @LenientBool var found: Bool?
+    @LenientDouble var lat: Double?
+    @LenientDouble var lng: Double?
+    var precision: String?
+    var label: String?
+    var reason: String?
+    enum CodingKeys: String, CodingKey { case found, lat, lng, precision, label, reason }
 }
 
 // ── Настройки (GET /api/seller/settings) — источник shops.type ──────────────

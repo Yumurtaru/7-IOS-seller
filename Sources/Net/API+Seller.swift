@@ -721,8 +721,17 @@ extension API {
     /// {saved, cleared:[…]}: что реально очищено. nil — старый сервер (cleared не
     /// прислал), он пустые поля не очищает.
     @discardableResult
-    func saveSettingsMain(fields: [String: Any?]) async throws -> [String]? {
-        try await post("api/seller/settings/main", body: fields, as: SettingsMainAck.self).cleared
+    func saveSettingsMain(fields: [String: Any?]) async throws -> SettingsMainAck {
+        try await post("api/seller/settings/main", body: fields, as: SettingsMainAck.self)
+    }
+
+    /// А5458: серверный поиск точки по адресу (ничего не сохраняет). Пустой address — сервер
+    /// берёт адрес из настроек. Ошибка — APIDetailedError со status (404 — старый сервер, 429/422 — текст сервера).
+    func geocodeShop(address: String) async throws -> ShopGeocodeResult {
+        let q = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await getDetailed("api/seller/settings/geocode",
+                                     query: q.isEmpty ? [:] : ["address": q],
+                                     as: ShopGeocodeResult.self, retries: 0)
     }
 
     /// Загрузка логотипа (banner == false) или баннера (banner == true). JPEG-данные.

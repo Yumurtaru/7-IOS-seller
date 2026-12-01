@@ -18,6 +18,64 @@ enum ShopPin {
     static func format(_ lat: Double, _ lng: Double) -> String {
         String(format: "%.5f, %.5f", lat, lng)
     }
+
+    /// Источник точки в подписи блока (только если известен из ответа POST).
+    static func sourceSuffix(_ source: String?) -> String {
+        switch source {
+        case "geocoder": return " (поставлена по адресу)"
+        case "manual": return " (поставлена вручную)"
+        default: return ""
+        }
+    }
+}
+
+/// Итог серверного поиска «Найти по адресу» (А5458): чистая логика выбора сообщения.
+enum ShopGeoLookup: Sendable {
+    case found(lat: Double, lng: Double, note: String)
+    case message(String)   // показать и остановиться (не найден, нет адреса, 429/422)
+    case fallback          // запасной геокодер телефона (unavailable, 404, сеть, разбор)
+
+    static let notFoundText = "Адрес не найден — передвиньте карту или нажмите «Я сейчас в заведении»"
+
+    /// Серверный поиск (один запрос, без повторов) и выбор исхода.
+    /// nil — адрес пустой или поиск отменён (экран закрыли): ничего не показывать.
+    static func lookup(_ address: String) async -> ShopGeoLookup? {
+        let q = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return nil }
+        do {
+            let r = try await API.shared.geocodeShop(address: q)
+            return from(r)
+        } catch is CancellationError {
+            return nil
+        } catch {
+            if Task.isCancelled { return nil }
+            return from(error: error)
+        }
+    }
+
+    static func from(_ r: ShopGeocodeResult) -> ShopGeoLookup {
+        if r.found == true, let la = r.lat, let ln = r.lng, ShopPin.isValid(la, ln) {
+            let label = (r.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if r.precision == "street" {
+                return .found(lat: la, lng: ln,
+                              note: label.isEmpty ? "Найдена только улица — передвиньте точку на вход"
+                                                  : "Найдена только улица: \(label) — передвиньте точку на вход")
+            }
+            return .found(lat: la, lng: ln, note: label.isEmpty ? "Найдено по адресу" : "Найдено: \(label)")
+        }
+        switch r.reason {
+        case "not_found": return .message(notFoundText)
+        case "no_address": return .message("Сначала укажите адрес заведения и сохраните его")
+        default: return .fallback
+        }
+    }
+
+    static func from(error: Error) -> ShopGeoLookup {
+        if let e = error as? APIDetailedError, e.status == 429 || e.status == 422 {
+            return .message(e.message)
+        }
+        return .fallback   // 404 (старый сервер), сеть, разбор
+    }
 }
 
 /// Город магазина для старта карты: центр (GET /api/v1/city-map) и название (GET /api/v1/cities).
@@ -150,7 +208,8 @@ final class ShopPinPickerModel: ObservableObject {
     private var cityCenter: CLLocationCoordinate2D?
     private var cityName: String?
 
-    /// Старт: точка магазина → иначе геокод «<город>, <адрес>» рядом с центром города →
+    /// Старт: точка магазина → иначе серверный поиск адреса (А5458, один раз за открытие) →
+    /// при его недоступности геокод телефона «<город>, <адрес>» рядом с центром города →
     /// иначе центр города → иначе общий план (геолокация — только по кнопке).
     func start(pin: (Double, Double)?, address: String, cityId: Int?) async {
         guard !started else { return }
@@ -159,17 +218,32 @@ final class ShopPinPickerModel: ObservableObject {
             show(CLLocationCoordinate2D(latitude: p.0, longitude: p.1), meters: 300)
             return
         }
+        let q = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        geocoding = true
+        // Сервер ищет параллельно с городом: город нужен и запасному геокодеру, и для старта карты.
+        async let server = ShopGeoLookup.lookup(q)
         if let cid = cityId, cid > 0 {
-            geocoding = true
             async let center = ShopPinCity.center(cityId: cid)
             async let named = ShopPinCity.name(cityId: cid)
             let (c, n) = await (center, named)
-            geocoding = false
             cityName = n.name
             cityCenter = ShopPinCity.trusted(c, listed: n.listed, name: n.name)
         }
-        let q = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !q.isEmpty, await geocode(q) { return }
+        let outcome = await server
+        geocoding = false
+        var message: String?
+        switch outcome {
+        case .found(let la, let ln, let text)?:
+            show(CLLocationCoordinate2D(latitude: la, longitude: ln), meters: 300)
+            note = text
+            return
+        case .message(let text)?:
+            message = text
+        case .fallback?:
+            if await geocode(q) { return }
+        case nil:
+            break
+        }
         if let c = cityCenter {
             // Центр города — двигать карту к заведению.
             show(c, meters: 12_000)
@@ -180,7 +254,7 @@ final class ShopPinPickerModel: ObservableObject {
             show(general, meters: 1_500_000)
             fallbackCenter = general
         }
-        if !q.isEmpty { note = "Адрес не найден — передвиньте карту или нажмите «Я сейчас в заведении»" }
+        if let m = message { note = m } else if !q.isEmpty { note = ShopGeoLookup.notFoundText }
     }
 
     /// Общий план без точки: пока центр не сдвинули, «Сохранить» выключена.
@@ -239,8 +313,26 @@ final class ShopPinPickerModel: ObservableObject {
         note = nil
         error = nil
         Task { @MainActor in
-            let ok = await self.geocode(q)
-            self.note = ok ? nil : "Адрес не найден — передвиньте карту или нажмите «Я сейчас в заведении»"
+            await self.findServerFirst(q)
+        }
+    }
+
+    /// Сначала серверный поиск; при unavailable/404/сбое — геокодер телефона.
+    private func findServerFirst(_ q: String) async {
+        geocoding = true
+        let outcome = await ShopGeoLookup.lookup(q)
+        geocoding = false
+        switch outcome {
+        case .found(let la, let ln, let text)?:
+            show(CLLocationCoordinate2D(latitude: la, longitude: ln), meters: 300)
+            note = text
+        case .message(let text)?:
+            note = text
+        case .fallback?:
+            let ok = await geocode(q)
+            note = ok ? nil : ShopGeoLookup.notFoundText
+        case nil:
+            break
         }
     }
 

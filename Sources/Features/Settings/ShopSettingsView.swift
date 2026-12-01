@@ -34,6 +34,8 @@ final class ShopSettingsViewModel: ObservableObject {
     /// Точка заведения на «Карте города» (shop.lat/lng). nil — не указана (или 0/0).
     @Published var pinLat: Double?
     @Published var pinLng: Double?
+    /// Источник точки (manual|geocoder) — только из ответа POST; из GET settings его нет (nil).
+    @Published var pinSource: String?
     /// Город магазина (shop.city_id) — центр карты выбора точки, когда точки нет.
     private(set) var cityId: Int?
     @Published var returnWindowHours = 24
@@ -152,6 +154,9 @@ final class ShopSettingsViewModel: ObservableObject {
         // сервер их очищает и отвечает cleared:[…]. Старый сервер cleared не
         // шлёт и пустое не очищает — тогда, как раньше, возвращаем прежние значения.
         var kept: [String] = []
+        var geoPlaced = false
+        let pinBeforeLat = pinLat
+        let pinBeforeLng = pinLng
         await run("Основные настройки сохранены") {
             var fields: [String: Any?] = [
                 "name": self.name, "description": self.descriptionText,
@@ -161,19 +166,45 @@ final class ShopSettingsViewModel: ObservableObject {
             let toClear = cleared.filter { Self.clearableMain.contains($0) }
             if !toClear.isEmpty { fields["clear"] = toClear }
             let res = try await API.shared.saveSettingsMain(fields: fields)
-            let done = Set(res ?? [])
+            let done = Set(res.cleared ?? [])
             kept = cleared.filter { !done.contains($0) }
             for key in kept { self.restoreMain(key, before[key] ?? "") }
             self.loadedMain = self.mainValues()
+            geoPlaced = self.applyGeoAfterMain(res.geo, beforeLat: pinBeforeLat, beforeLng: pinBeforeLng)
         }
         if success != nil && !kept.isEmpty {
             let names = kept.compactMap { labels[$0] }.map { "«\($0)»" }.joined(separator: ", ")
             success = "Сохранено. Пустые поля " + names + " сервер не очищает — оставлены прежние значения"
         }
+        if success != nil && geoPlaced {
+            success = (success ?? "") + ". Точку поставили по адресу — проверьте, что она на входе"
+        }
+    }
+
+    /// А5458: точка из ответа settings/main. true — сервер сам поставил точку по адресу (source
+    /// geocoder), и до сохранения её не было или она была другой. Нет geo (старый сервер) — ничего.
+    private func applyGeoAfterMain(_ geo: ShopGeoState?, beforeLat: Double?, beforeLng: Double?) -> Bool {
+        guard let g = geo else { return false }
+        applyGeo(g)
+        guard g.source == "geocoder", let la = pinLat, let ln = pinLng else { return false }
+        guard let bl = beforeLat, let bn = beforeLng else { return true }
+        return abs(bl - la) > 1e-6 || abs(bn - ln) > 1e-6
+    }
+
+    /// Состояние точки из geo ответа. Пустые/0-0 координаты — «точки нет».
+    private func applyGeo(_ g: ShopGeoState) {
+        if let la = g.lat, let ln = g.lng, ShopPin.isValid(la, ln) {
+            pinLat = la; pinLng = ln
+            pinSource = g.source
+        } else {
+            pinLat = nil; pinLng = nil
+            pinSource = nil
+        }
     }
 
     /// Координаты с сервера (число или строка — LenientDecimal): пусто и 0/0 — «точки нет».
     private func applyPin(_ lat: Decimal?, _ lng: Decimal?) {
+        pinSource = nil   // источник есть только в ответе POST
         guard let la = lat, let ln = lng else { pinLat = nil; pinLng = nil; return }
         let a = NSDecimalNumber(decimal: la).doubleValue
         let b = NSDecimalNumber(decimal: ln).doubleValue
@@ -189,9 +220,14 @@ final class ShopSettingsViewModel: ObservableObject {
         let la = (lat * 1_000_000).rounded() / 1_000_000
         let ln = (lng * 1_000_000).rounded() / 1_000_000
         do {
-            _ = try await API.shared.saveSettingsMain(fields: ["lat": la, "lng": ln])
-            pinLat = la
-            pinLng = ln
+            let res = try await API.shared.saveSettingsMain(fields: ["lat": la, "lng": ln])
+            if let g = res.geo {
+                applyGeo(g)
+            } else {
+                pinLat = la
+                pinLng = ln
+                pinSource = nil
+            }
             return nil
         } catch {
             return error.localizedDescription
@@ -204,9 +240,14 @@ final class ShopSettingsViewModel: ObservableObject {
         saving = true
         defer { saving = false }
         do {
-            _ = try await API.shared.saveSettingsMain(fields: ["clear": ["coords"]])
-            pinLat = nil
-            pinLng = nil
+            let res = try await API.shared.saveSettingsMain(fields: ["clear": ["coords"]])
+            if let g = res.geo {
+                applyGeo(g)
+            } else {
+                pinLat = nil
+                pinLng = nil
+                pinSource = nil
+            }
             return nil
         } catch {
             return error.localizedDescription
@@ -507,7 +548,7 @@ struct ShopSettingsView: View {
     private var pinSection: some View {
         Section {
             if let la = vm.pinLat, let ln = vm.pinLng {
-                Text("Точка указана: \(ShopPin.format(la, ln))")
+                Text("Точка указана: \(ShopPin.format(la, ln))\(ShopPin.sourceSuffix(vm.pinSource))")
                     .font(.subheadline).foregroundColor(Brand.green)
             } else {
                 Text("Точка не указана — заведения нет на «Карте города»")
