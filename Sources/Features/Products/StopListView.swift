@@ -100,14 +100,33 @@ final class StopListViewModel: ObservableObject {
         return m == 0 ? "осталось \(h) ч" : "осталось \(h) ч \(m) мин"
     }
 
-    func addToStop(productId: Int, reason: String?, untilMinutes: Int?, untilClose: Bool = false) async -> Bool {
+    // ── Стоп по добавке (нет сиропа, нет сыра): сервер принимает modifier_id в POST /stop-list ──
+    /// Добавки выбранного товара (группы с вариантами); modsFor — для какого товара список.
+    @Published private(set) var mods: [ModifierGroup] = []
+    @Published private(set) var modsFor: Int?
+    @Published private(set) var modsLoading = false
+
+    /// Добавки товара. Сбой — список пуст: стоп всего товара работает как раньше.
+    func loadMods(productId: Int?) async {
+        modsFor = productId
+        mods = []
+        guard let pid = productId else { modsLoading = false; return }
+        modsLoading = true
+        let groups = (try? await API.shared.productModifiers(productId: pid)) ?? []
+        guard modsFor == pid else { return }   // успели выбрать другой товар
+        mods = groups.filter { !($0.options ?? []).isEmpty }
+        modsLoading = false
+    }
+
+    func addToStop(productId: Int, reason: String?, untilMinutes: Int?, untilClose: Bool = false,
+                   modifierId: Int? = nil) async -> Bool {
         // Двойной тап «Поставить на стоп» — второй запрос получал ошибку.
         guard !adding else { return false }
         adding = true
         defer { adding = false }
         error = nil
         do {
-            _ = try await API.shared.addToStopList(productId: productId, modifierId: nil,
+            _ = try await API.shared.addToStopList(productId: productId, modifierId: modifierId,
                                                    reason: reason, untilMinutes: untilMinutes,
                                                    untilClose: untilClose && knowsUntilClose)
             await load()
@@ -130,8 +149,19 @@ final class StopListViewModel: ObservableObject {
         do {
             try await API.shared.removeFromStopList(id: item.itemId)
             items.removeAll { $0.itemId == item.itemId }
+        } catch is CancellationError {
         } catch {
-            self.error = error.localizedDescription
+            // 404 «не найдена» — стоп уже сняли (станция, касса, истёк срок), или ответ потерялся.
+            // Перечитываем список: позиции там нет — цель достигнута, ошибку не показываем
+            // (раньше строка висела, и повтор снова давал «не найдена»).
+            let msg = error.localizedDescription
+            if let payload = try? await API.shared.stopList() {
+                items = payload.items
+                loadedUptime = StopClock.now()
+                if payload.items.contains(where: { $0.itemId == item.itemId }) { self.error = msg }
+            } else {
+                self.error = msg
+            }
         }
     }
 }
@@ -223,6 +253,8 @@ struct AddToStopSheet: View {
     @State private var scannedCode: String?
     /// Поиск по отсканированному коду закончился пустой выдачей.
     @State private var scanMiss = false
+    /// Стоп по добавке: nil — весь товар (как раньше).
+    @State private var modifierId: Int?
 
     private func applyScanned(_ code: String) {
         scannedCode = code
@@ -271,6 +303,74 @@ struct AddToStopSheet: View {
         return max(1, Int((next.timeIntervalSince(now) / 60).rounded(.up)))
     }
 
+    private func loadMods(_ pid: Int?) {
+        Task { @MainActor in await vm.loadMods(productId: pid) }
+    }
+
+    /// «Поставить на стоп». Добавка — только из списка текущего товара (после смены товара выбор сброшен).
+    private func submit() {
+        guard let p = selected else { return }
+        let pid = p.productId
+        var mod: Int?
+        if let m = modifierId, vm.modsFor == pid,
+           vm.mods.contains(where: { g in (g.options ?? []).contains(where: { $0.optionId == m }) }) {
+            mod = m
+        }
+        // «До закрытия» без признака сервера не выбрать; на всякий случай
+        // без него уходит «До конца дня», а не бессрочный стоп.
+        let minutes: Int? = duration < 0 ? Self.minutesToMoscowMidnight() : (duration > 0 ? duration : nil)
+        let why: String? = reason.isEmpty ? nil : reason
+        let close = duration == -2
+        Task { @MainActor in
+            if await vm.addToStop(productId: pid, reason: why, untilMinutes: minutes,
+                                  untilClose: close, modifierId: mod) {
+                dismiss()
+            }
+        }
+    }
+
+    /// Что ставим на стоп: весь товар или одну добавку (блюдо остаётся в продаже без неё).
+    @ViewBuilder
+    private var modifiersSection: some View {
+        if let p = selected, vm.modsFor == p.productId, !vm.mods.isEmpty {
+            Section {
+                modifierRow(title: "Весь товар", id: nil, available: true)
+                ForEach(vm.mods) { g in
+                    ForEach(g.options ?? []) { o in
+                        modifierRow(title: [o.name ?? "—", g.name ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
+                                    id: o.optionId, available: o.isAvailable ?? true)
+                    }
+                }
+            } header: {
+                Text("Что ставим на стоп")
+            } footer: {
+                if modifierId != nil {
+                    Text("Блюдо останется в продаже — без этой добавки.")
+                }
+            }
+        } else if selected != nil && vm.modsLoading {
+            Section { Text("Проверяем добавки…").font(.footnote).foregroundColor(Brand.muted) }
+        }
+    }
+
+    private func modifierRow(title: String, id: Int?, available: Bool) -> some View {
+        Button {
+            modifierId = id
+        } label: {
+            HStack {
+                Text(title).foregroundColor(Brand.text)
+                if !available {
+                    Text("уже не в продаже").font(.caption).foregroundColor(Brand.muted)
+                }
+                Spacer()
+                if modifierId == id {
+                    Image(systemName: "checkmark").foregroundColor(Brand.accent)
+                }
+            }
+        }
+        .accessibilityAddTraits(modifierId == id ? .isSelected : [])
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -311,6 +411,7 @@ struct AddToStopSheet: View {
                         }
                     }
                 }
+                modifiersSection
                 Section("Параметры") {
                     TextField("Причина (необязательно)", text: $reason)
                     Picker("Срок", selection: $duration) {
@@ -321,18 +422,7 @@ struct AddToStopSheet: View {
                 }
                 Section {
                     Button {
-                        guard let p = selected else { return }
-                        Task {
-                            // «До закрытия» без признака сервера не выбрать; на всякий случай
-                            // без него уходит «До конца дня», а не бессрочный стоп.
-                            if await vm.addToStop(productId: p.productId,
-                                                  reason: reason.isEmpty ? nil : reason,
-                                                  untilMinutes: duration < 0 ? Self.minutesToMoscowMidnight()
-                                                                : (duration > 0 ? duration : nil),
-                                                  untilClose: duration == -2) {
-                                dismiss()
-                            }
-                        }
+                        submit()
                     } label: {
                         HStack { Spacer(); Text("Поставить на стоп").bold(); Spacer() }
                     }
@@ -356,6 +446,10 @@ struct AddToStopSheet: View {
             }
             .onChange(of: vm.searching) { busy in
                 if !busy { scanSearchFinished() }
+            }
+            .onChange(of: selected?.productId) { pid in
+                modifierId = nil
+                loadMods(pid)
             }
             .task { await vm.searchProducts("") }
         }

@@ -374,7 +374,7 @@ private struct StationEditSheet: View {
                         LabeledContent("Тип", value: StationAccount.typeLabel(type))
                         LabeledContent("Логин", value: login)
                     }
-                    SecureField(isNew ? "Пароль (минимум 4 символа)" : "Новый пароль (пусто — не менять)",
+                    SecureField(isNew ? "Пароль (минимум 6 символов)" : "Новый пароль от 6 символов (пусто — не менять)",
                                 text: $password)
                         .textContentType(.newPassword)
                     TextField("Название на экране", text: $displayName)
@@ -426,11 +426,11 @@ private struct StationEditSheet: View {
                     Section { Text(error).font(.footnote).foregroundColor(Brand.red) }
                         .listRowBackground(Color.clear)
                 }
-                // «Сохранить» вверху серая, пока логин короче 3 или пароль короче 4
+                // «Сохранить» вверху серая, пока логин короче 3 или пароль короче 6
                 // символов; подсказки в полях исчезают при вводе — пишем причину.
                 if isNew && !canSave {
                     Section {
-                        Text("Для сохранения: логин — от 3 символов, пароль — от 4.")
+                        Text("Для сохранения: логин — от 3 символов, пароль — от 6.")
                             .font(.footnote).foregroundColor(Brand.muted)
                     }
                     .listRowBackground(Color.clear)
@@ -453,7 +453,7 @@ private struct StationEditSheet: View {
 
     private var canSave: Bool {
         guard isNew else { return true }
-        return login.trimmingCharacters(in: .whitespaces).count >= 3 && password.count >= 4 && !loginReserved
+        return login.trimmingCharacters(in: .whitespaces).count >= 3 && password.count >= 6 && !loginReserved
     }
 
     /// Логин вида «pos-12» касса заводит сама — вручную сервер его не даст.
@@ -494,8 +494,9 @@ private struct StationEditSheet: View {
             error = "ПИН — от 4 до 12 цифр"
             return
         }
-        if !password.isEmpty && password.count < 4 {
-            error = "Пароль — минимум 4 символа"
+        // Сервер (stations.php) требует от 6 символов и при создании, и при смене.
+        if !password.isEmpty && password.count < 6 {
+            error = "Пароль — минимум 6 символов"
             return
         }
         let list = available.filter { perms.contains($0) }

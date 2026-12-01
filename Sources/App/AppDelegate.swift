@@ -113,7 +113,27 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 NotificationCenter.default.post(name: .poolCallPush, object: nil, userInfo: payload)
             }
         }
-        let category = PushManager.shared.category(forType: info["type"] as? String)
+        // Заказ изменился не у нас (клиент отменил, курьер вернул, отмена в кассе):
+        // открытые карточка и лента перечитываются сразу, счётчик новых — тоже.
+        // Раньше карточка «Готовится» висела с кнопкой «Готов» до ручного обновления.
+        let changedType = info["type"] as? String
+        if changedType == "order_cancelled" || changedType == "order_returned" || changedType == "pos_cancel" {
+            var payload: [AnyHashable: Any] = [:]
+            for k in ["order_id", "shop_id", "type"] { if let v = info[k] { payload[k] = v } }
+            Task { @MainActor in
+                NotificationCenter.default.post(name: .orderChangedPush, object: nil, userInfo: payload)
+                await NewOrderPoller.shared.tick()
+            }
+        }
+        // Новая бронь стола (или отмена гостем) на открытом приложении: открытый список
+        // «Брони столов» перечитывается сам — раньше брони не было до «потянуть вниз».
+        if (info["type"] as? String) == "reservation" {
+            Task { @MainActor in
+                NotificationCenter.default.post(name: .reservationPush, object: nil)
+            }
+        }
+        let category = PushManager.shared.category(forType: info["type"] as? String,
+                                                   kind: info["kind"] as? String)
         guard PushManager.shared.isEnabled(category) else { completionHandler([]); return }
         // Паритет с Android: push покупателю (владелец заказывает с того же номера) —
         // не наш, он есть в приложении покупателя; здесь он звенел плашкой поверх работы.
@@ -138,16 +158,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 completionHandler([])
                 return
             }
-            // pos_cancel — тоже категория заказов, но это не новый заказ: без
-            // «кассового» звонка, обычная плашка со звуком (ниже).
-            if category == .newOrder && (info["type"] as? String) != "pos_cancel" {
+            // pos_cancel, order_cancelled, order_returned — тоже категория заказов, но
+            // это не новый заказ: без «кассового» звонка, обычная плашка со звуком (ниже).
+            if msgType == "new_order" {
                 // Новый заказ звенит поллер (свой «кассовый» сигнал) — звук
-                // из push повторял бы его. Звонок теперь по самому push, а не
-                // только по росту счётчика активного магазина (см. announcePushedOrder).
+                // из push повторял бы его. Звонок — по номеру заказа из push
+                // (не звенел ли он уже), см. announcePushedOrder.
                 completionHandler([.banner, .list])
                 let rawShop = info["shop_id"]
                 let shopId = (rawShop as? String).flatMap { Int($0) } ?? rawShop as? Int
-                await NewOrderPoller.shared.announcePushedOrder(shopId: shopId)
+                let rawOrder = info["order_id"]
+                let orderId = (rawOrder as? String).flatMap { Int($0) } ?? rawOrder as? Int
+                await NewOrderPoller.shared.announcePushedOrder(shopId: shopId, orderId: orderId)
                 return
             }
             completionHandler([.banner, .sound, .badge])

@@ -21,9 +21,13 @@ struct PosSalesSummary: Decodable {
     /// Возвраты за период: выручка = нал + карта − возвраты. Без этой плитки
     /// шапка не сходилась, и было непонятно, куда делась разница.
     @LenientDecimal var returned: Decimal?
+    /// А953 (аддитивно): сколько из card оплачено подарочными картами. card сервер
+    /// не уменьшает — без вычета «Картой» не сходилось с банковским терминалом.
+    @LenientDecimal var paidGift: Decimal?
 
     enum CodingKeys: String, CodingKey {
         case receipts, revenue, cash, card, returned
+        case paidGift = "paid_gift"
         case avgCheck = "avg_check"
         case hasSplit = "has_split"
     }
@@ -72,6 +76,8 @@ struct PosReceipt: Decodable, Identifiable {
     let paidMethod: String?
     @LenientDecimal var paidCash: Decimal?
     @LenientDecimal var paidCard: Decimal?
+    /// А953: доля paid_card, оплаченная сертификатом (подарочной картой); нет — "0.00".
+    @LenientDecimal var paidGift: Decimal?
     @LenientInt var positions: Int?
 
     var receiptId: Int { id ?? 0 }
@@ -86,6 +92,7 @@ struct PosReceipt: Decodable, Identifiable {
         case paidMethod = "paid_method"
         case paidCash = "paid_cash"
         case paidCard = "paid_card"
+        case paidGift = "paid_gift"
     }
 }
 

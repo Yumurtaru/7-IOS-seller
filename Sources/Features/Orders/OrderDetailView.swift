@@ -8,6 +8,12 @@ import Combine
 //  позиции с модификаторами, телефон клиента (tel:), лог статусов, чат.
 // ============================================================================
 
+extension Notification.Name {
+    /// Push по заказу, изменённому не в этом приложении (order_cancelled, order_returned,
+    /// pos_cancel), на открытом приложении; userInfo["order_id"]. Шлёт AppDelegate.willPresent.
+    static let orderChangedPush = Notification.Name("yumurta.orderChangedPush")
+}
+
 @MainActor
 final class OrderDetailViewModel: ObservableObject {
     @Published var order: OrderDetail?
@@ -15,6 +21,9 @@ final class OrderDetailViewModel: ObservableObject {
     @Published var actionError: String?
     @Published var actionNotice: String?
     @Published var isActing = false
+    /// Что именно отправляется (код статуса, "course", "edit", "sub", "cancel"):
+    /// на нажатой кнопке крутилка, а не просто серые кнопки до 50 с на плохой сети.
+    @Published var actingKey: String?
 
     let orderId: Int
     init(orderId: Int) { self.orderId = orderId }
@@ -57,8 +66,9 @@ final class OrderDetailViewModel: ObservableObject {
         // «Недопустимый переход» и показывал ошибку при успешной смене.
         guard !isActing else { return false }
         isActing = true
+        actingKey = status
         actionError = nil
-        defer { isActing = false }
+        defer { isActing = false; actingKey = nil }
         do {
             _ = try await API.shared.setOrderStatus(id: orderId, status: status)
             await load()
@@ -79,8 +89,9 @@ final class OrderDetailViewModel: ObservableObject {
     func serveCourse(_ course: Int) async -> Bool {
         guard !isActing else { return false }
         isActing = true
+        actingKey = "course"
         actionError = nil
-        defer { isActing = false }
+        defer { isActing = false; actingKey = nil }
         do {
             _ = try await API.shared.serveCourse(id: orderId, course: course)
             await load()
@@ -100,8 +111,9 @@ final class OrderDetailViewModel: ObservableObject {
     func editItems(rev: Int, reason: String, lines: [(id: Int, qty: Decimal)]) async -> Bool {
         guard !lines.isEmpty, !isActing else { return false }
         isActing = true
+        actingKey = "edit"
         actionError = nil
-        defer { isActing = false }
+        defer { isActing = false; actingKey = nil }
         actionNotice = nil
         do {
             let res = try await API.shared.editOrderItems(id: orderId, rev: rev,
@@ -125,8 +137,9 @@ final class OrderDetailViewModel: ObservableObject {
     func proposeSubstitute(itemId: Int, productId: Int, qty: Decimal?) async -> Bool {
         guard !isActing else { return false }
         isActing = true
+        actingKey = "sub"
         actionError = nil
-        defer { isActing = false }
+        defer { isActing = false; actingKey = nil }
         do {
             try await API.shared.proposeSubstitute(orderId: orderId, itemId: itemId, productId: productId, qty: qty)
             await load()
@@ -145,8 +158,9 @@ final class OrderDetailViewModel: ObservableObject {
     func revokeSubstitute(itemId: Int) async {
         guard !isActing else { return }
         isActing = true
+        actingKey = "sub"
         actionError = nil
-        defer { isActing = false }
+        defer { isActing = false; actingKey = nil }
         do {
             try await API.shared.revokeSubstitute(orderId: orderId, itemId: itemId)
         } catch {
@@ -158,8 +172,9 @@ final class OrderDetailViewModel: ObservableObject {
     func cancel(reason: String, cashRefused: Bool = false) async -> Bool {
         guard !isActing else { return false }
         isActing = true
+        actingKey = "cancel"
         actionError = nil
-        defer { isActing = false }
+        defer { isActing = false; actingKey = nil }
         do {
             _ = try await API.shared.cancelOrder(id: orderId, reason: reason, cashRefused: cashRefused)
             await load()
@@ -184,6 +199,8 @@ struct OrderDetailView: View {
     @State private var showEditSheet = false
     @State private var cancelReason = ""
     @State private var showChat: Bool
+    /// Печать недоступна (нет AirPrint) — текст для алерта.
+    @State private var printError: String?
     /// А78: опрос блока «Курьер Yumurta» — только пока приложение на экране.
     @Environment(\.scenePhase) private var scenePhase
     var onChanged: (() -> Void)?
@@ -240,7 +257,19 @@ struct OrderDetailView: View {
                 }
                 .accessibilityLabel("Чат с покупателем")
             }
+            // Печать заказа / кухонного тикета (AirPrint).
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if let o = vm.order {
+                    Button {
+                        printError = OrderTicketPrint.present(o, orderId: vm.orderId)
+                    } label: {
+                        Image(systemName: "printer")
+                    }
+                    .accessibilityLabel("Печать заказа")
+                }
+            }
         }
+        .errorAlert($printError)
         .sheet(isPresented: $showChat) {
             OrderChatView(orderId: vm.orderId)
         }
@@ -270,35 +299,14 @@ struct OrderDetailView: View {
                 .errorAlert($vm.actionError)
             }
         }
-        .alert("Отменить заказ", isPresented: $showCancelDialog) {
-            TextField("Причина отмены", text: $cancelReason)
-            Button("Отменить заказ", role: .destructive) {
-                // Причину сервер требует (422) — проверяем сразу.
-                let r = cancelReason.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !r.isEmpty else { vm.actionError = "Укажите причину отмены"; return }
-                Task {
-                    if await vm.cancel(reason: r) {
-                        cancelReason = ""
-                        onChanged?()
-                    }
-                }
+        // Отмена — листом с готовыми причинами («Нет товара», «Закрываемся»…).
+        // Лист закрывается только после успеха: при сбое причина не теряется.
+        // Долг по наличным открыт, но курьер денег не брал — вторая кнопка с отметкой.
+        .sheet(isPresented: $showCancelDialog) {
+            OrderCancelSheet(reason: $cancelReason, cashRefusable: cashRefusable,
+                             busy: vm.isActing, serverError: vm.actionError) { cashRefused in
+                submitCancel(cashRefused: cashRefused)
             }
-            // Долг по наличным открыт, но курьер денег не брал: без отметки сервер не даёт отменить.
-            if cashRefusable {
-                Button("Отменить: курьер деньги не брал", role: .destructive) {
-                    let r = cancelReason.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !r.isEmpty else { vm.actionError = "Укажите причину отмены"; return }
-                    Task {
-                        if await vm.cancel(reason: r, cashRefused: true) {
-                            cancelReason = ""
-                            onChanged?()
-                        }
-                    }
-                }
-            }
-            Button("Закрыть", role: .cancel) {}
-        } message: {
-            Text("Укажите причину — её увидит клиент")
         }
         .listState(vm.state, isEmpty: vm.order == nil,
                    emptyIcon: "bag", emptyTitle: "Заказ не найден",
@@ -314,9 +322,19 @@ struct OrderDetailView: View {
             guard !showEditSheet else { return }
             Task { await vm.load() }
         }
-        // А78: курьер Yumurta ищется или едет — перечитываем карточку раз в 15 с,
-        // пока она на экране и приложение не свёрнуто (task снимается сам).
+        // А78: курьер Yumurta ищется или едет — перечитываем карточку раз в 15 с;
+        // замена ждёт ответа клиента — раз в 10 с и сразу после срока ответа
+        // (сервер продавцу об ответе push не шлёт). Только пока карточка на экране
+        // и приложение не свёрнуто (task снимается сам).
         .task(id: poolPollKey) { await pollPool() }
+        // Клиент отменил, курьер вернул, отмена в кассе — карточка обновляется сразу:
+        // иначе заказ доготавливали и отдавали курьеру.
+        .onReceive(NotificationCenter.default.publisher(for: .orderChangedPush)) { n in
+            let raw = n.userInfo?["order_id"]
+            let id = (raw as? String).flatMap { Int($0) } ?? raw as? Int
+            guard id == vm.orderId, !showEditSheet else { return }
+            Task { await vm.load() }
+        }
         // Push pool_call по этому заказу при открытом приложении — сразу.
         .onReceive(NotificationCenter.default.publisher(for: .poolCallPush)) { n in
             let raw = n.userInfo?["order_id"]
@@ -327,17 +345,67 @@ struct OrderDetailView: View {
     }
 
     private var poolPollKey: String {
-        "\(vm.order?.poolCall?.call?.isLive == true)-\(scenePhase == .active)"
+        "\(vm.order?.poolCall?.call?.isLive == true)-\(substitutionPending)-\(scenePhase == .active)"
+    }
+
+    /// Есть замена, которая ждёт ответа клиента.
+    private var substitutionPending: Bool {
+        (vm.order?.items ?? []).contains { $0.substitute?.status == "pending" }
+    }
+
+    /// Ближайший срок ответа клиента по ждущим заменам.
+    private var nearestSubstitutionDeadline: Date? {
+        (vm.order?.items ?? [])
+            .filter { $0.substitute?.status == "pending" }
+            .compactMap { DateFmt.parse($0.substitute?.deadlineAt) }
+            .min()
     }
 
     private func pollPool() async {
-        guard vm.order?.poolCall?.call?.isLive == true, scenePhase == .active else { return }
+        guard scenePhase == .active else { return }
         while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            let poolLive = vm.order?.poolCall?.call?.isLive == true
+            let subPending = substitutionPending
+            guard poolLive || subPending else { return }
+            var wait: Double = subPending ? 10 : 15
+            // Срок ответа клиента истекает раньше следующего опроса — перечитываем
+            // сразу после него (сервер решает по таймеру).
+            if subPending, let left = nearestSubstitutionDeadline?.timeIntervalSinceNow, left > -1, left + 2 < wait {
+                wait = max(1, left + 2)
+            }
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             if Task.isCancelled { return }
             // Открыт лист правки состава — не перечитываем (см. willEnterForeground).
             guard !showEditSheet, !showCancelDialog else { continue }
             await vm.reloadSilently()
+        }
+    }
+
+    /// Отмена из листа: причину сервер требует (422) — лист её уже проверил.
+    private func submitCancel(cashRefused: Bool) {
+        let r = cancelReason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !r.isEmpty else { return }
+        Task { @MainActor in
+            if await vm.cancel(reason: r, cashRefused: cashRefused) {
+                cancelReason = ""
+                showCancelDialog = false
+                onChanged?()
+            }
+        }
+    }
+
+    /// Подпись кнопки действия: пока именно этот запрос идёт — крутилка и «Отправляем…».
+    @ViewBuilder
+    private func busyLabel(_ title: String, key: String) -> some View {
+        if vm.isActing && vm.actingKey == key {
+            HStack(spacing: 8) {
+                ProgressView().tint(.white)
+                Text("Отправляем…")
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(title): отправляем")
+        } else {
+            Text(title)
         }
     }
 
@@ -377,7 +445,8 @@ struct OrderDetailView: View {
             // паритет с Android: «нужна сдача с …» (payment_note, cart.php change_from) —
             // курьеру нужно знать заранее; раньше на iPhone не показывалось.
             if ((o.paymentType ?? "").isEmpty || o.paymentType == "cash"), let note = o.paymentNote, !note.isEmpty {
-                InfoRow(label: "Сдача с", value: note)
+                // Как на Android: «5000,5» / «5000 р» → «5 000,50 ₽»; иной текст — как есть.
+                InfoRow(label: "Сдача с", value: OrderTicketPrint.changeFromText(note))
             }
             // А60/П-23.8: строка адреса и квартира/подъезд/этаж/домофон — из
             // address_text/address_details; без них — прежний разбор address.
@@ -489,7 +558,7 @@ struct OrderDetailView: View {
                         Button {
                             Task { if await vm.serveCourse(course) { onChanged?() } }
                         } label: {
-                            Text("Подать курс \(course)")
+                            busyLabel("Подать курс \(course)", key: "course")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
@@ -503,7 +572,7 @@ struct OrderDetailView: View {
                         Button {
                             Task { if await vm.setStatus(status) { onChanged?() } }
                         } label: {
-                            Text(OrderStatuses.actionLabel(status))
+                            busyLabel(OrderStatuses.actionLabel(status), key: status)
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
@@ -531,6 +600,7 @@ struct OrderDetailView: View {
                     }
                     if cancellable {
                         Button {
+                            vm.actionError = nil   // в листе — только ошибка этой отмены
                             showCancelDialog = true
                         } label: {
                             Text("Отменить заказ")
@@ -888,5 +958,103 @@ struct OrderEditSheet: View {
             return "\(Int(truncating: v as NSDecimalNumber))"
         }
         return "\(v)".replacingOccurrences(of: ".", with: ",")
+    }
+}
+
+// ============================================================================
+//  Отмена заказа: готовые причины одним нажатием + своя (её увидит клиент).
+//  Раньше — алерт с пустым полем: причину каждый раз набирали руками.
+//  Лист закрывает вызывающий — только после успеха (причина не теряется).
+// ============================================================================
+struct OrderCancelSheet: View {
+    @Binding var reason: String
+    let cashRefusable: Bool
+    let busy: Bool
+    /// Отказ сервера по этой отмене (409/422…) — показываем прямо в листе.
+    let serverError: String?
+    /// cashRefused: «Отменить: курьер деньги не брал».
+    let onConfirm: (Bool) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var localError: String?
+
+    static let quickReasons = ["Нет товара", "Закрываемся", "Большая загрузка",
+                               "Не дозвонились до клиента", "Клиент попросил отменить"]
+
+    private var trimmed: String { reason.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    WrapHStack(spacing: 8, lineSpacing: 8) {
+                        ForEach(Self.quickReasons, id: \.self) { r in
+                            FilterChip(title: r, selected: trimmed == r) {
+                                reason = r
+                                localError = nil
+                            }
+                            .accessibilityHint("Подставить эту причину")
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } header: {
+                    Text("Быстрая причина")
+                }
+                .listRowBackground(Brand.card)
+                Section {
+                    TextField("Причина отмены", text: $reason, axis: .vertical)
+                        .lineLimit(1...4)
+                    if let e = localError ?? serverError {
+                        Text(e).font(.footnote).foregroundColor(Brand.red)
+                    }
+                } header: {
+                    Text("Причина")
+                } footer: {
+                    Text("Её увидит клиент")
+                }
+                .listRowBackground(Brand.card)
+                Section {
+                    confirmButton("Отменить заказ", cashRefused: false)
+                    if cashRefusable {
+                        confirmButton("Отменить: курьер деньги не брал", cashRefused: true)
+                    }
+                }
+                .listRowBackground(Brand.card)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Brand.bg.ignoresSafeArea())
+            .navigationTitle("Отменить заказ")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Закрыть") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(busy)
+    }
+
+    private func confirmButton(_ title: String, cashRefused: Bool) -> some View {
+        Button(role: .destructive) {
+            confirm(cashRefused: cashRefused)
+        } label: {
+            HStack(spacing: 8) {
+                if busy { ProgressView() }
+                Text(busy ? "Отменяем…" : title).fontWeight(.semibold)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .disabled(busy)
+    }
+
+    private func confirm(cashRefused: Bool) {
+        // Причину сервер требует (422) — проверяем сразу.
+        guard !trimmed.isEmpty else {
+            localError = "Укажите причину отмены"
+            return
+        }
+        localError = nil
+        onConfirm(cashRefused)
     }
 }

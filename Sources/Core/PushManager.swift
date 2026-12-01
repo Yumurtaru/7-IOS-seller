@@ -65,7 +65,9 @@ final class PushManager: ObservableObject {
 
         var title: String {
             switch self {
-            case .newOrder: return "Новые заказы и записи"
+            // Ключ прежний (настройка сохраняется), подпись шире — как на Android:
+            // сюда же брони, отмены, возвраты, события доставки.
+            case .newOrder: return "Заказы, записи и доставка"
             case .chat: return "Сообщения в чате"
             case .other: return "Прочие уведомления"
             }
@@ -83,13 +85,22 @@ final class PushManager: ObservableObject {
         UserDefaults.standard.set(on, forKey: "push_" + c.rawValue)
     }
 
-    func category(forType type: String?) -> Category {
+    /// Паритет 1:1 с Android (push/Push.kt → category): важное по заказам — не в «Прочих».
+    /// Раньше брони столов и жилья, отмены, возвраты, «Заказ не ушёл в кассу» и ответы
+    /// поддержки шли в «Прочие» и при выключенных «Прочих» не всплывали на открытом приложении.
+    /// kind == "approval" (бронь жилья ждёт решения, без type) — тоже заказы.
+    func category(forType type: String?, kind: String? = nil) -> Category {
+        if kind == "approval" { return .newOrder }
         switch type {
-        case "new_order": return .newOrder
-        // А516: «Отмените заказ в кассе» (заказ отменён в Yumurta, а во внешней
-        // кассе остался) — про заказы, тумблер тот же.
-        case "pos_cancel": return .newOrder
-        case "order_chat": return .chat
+        case "new_order", "order_cancelled", "order_returned", "new_return", "return",
+             "lodging_booking_new", "lodging_booking_cancelled", "lodging_long_request",
+             "reservation", "pool_call":
+            return .newOrder
+        // «Заказ не ушёл в кассу» — сервер шлёт в канал заказов (core/Push.php).
+        // А516: pos_cancel — «Отмените заказ в кассе» (отменён в Yumurta, а во внешней кассе остался).
+        case "pos_failed", "pos_rejected", "pos_dropped", "pos_cancel":
+            return .newOrder
+        case "order_chat", "support_message": return .chat
         default: return .other
         }
     }

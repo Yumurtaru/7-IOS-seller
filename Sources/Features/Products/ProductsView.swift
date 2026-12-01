@@ -288,8 +288,22 @@ final class ProductsViewModel: ObservableObject {
                 items[idx].isAvailable = ack.isAvailable
                 if ack.isAvailable == true { items[idx].stopped = false; items[idx].stopUntil = nil }
             }
+        } catch is CancellationError {
         } catch {
-            actionError = error.localizedDescription
+            let raw = error.localizedDescription
+            // Исход неизвестен (обрыв, таймаут, 5xx): сервер мог уже переключить. Ручка — переключатель
+            // без значения, и повторный тап вернул бы прежнее. Перечитываем товар — тумблер показывает,
+            // как на самом деле (паритет с Android).
+            if API.keyedOutcomeUnknown(error),
+               let d = try? await API.shared.product(id: product.productId) {
+                if let idx = items.firstIndex(where: { $0.productId == product.productId }) {
+                    items[idx].isAvailable = d.isAvailable
+                }
+                let msg = raw.hasSuffix(".") ? String(raw.dropLast()) : raw
+                actionError = msg + ". Проверили: сейчас " + ((d.isAvailable ?? true) ? "в наличии" : "не в наличии")
+            } else {
+                actionError = raw
+            }
         }
     }
 

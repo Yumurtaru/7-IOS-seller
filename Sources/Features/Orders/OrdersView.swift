@@ -222,10 +222,15 @@ struct OrdersView: View {
     /// id тот же, экран не пересоздавался — и чат не открывался. Счётчик в .id.
     @State private var chatNonce = 0
     @State private var showDatePicker = false
+    /// «Не гасить экран на вкладке «Заказы»» (Ещё → Уведомления) — телефон/планшет на стойке.
+    @AppStorage(OrderAlertPrefs.keepScreenOnKey) private var keepScreenOn = false
+    @State private var tabVisible = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // Опрос новых заказов не проходит — заказы перестали приходить.
+                OrdersConnectionBanner(poller: poller)
                 chips
                 paymentChips
                 List {
@@ -306,6 +311,15 @@ struct OrdersView: View {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
                 Task { await vm.reload(keepPages: true) }
             }
+            // Клиент отменил, курьер вернул, отмена в кассе (push на открытом
+            // приложении) — заказ не должен висеть в «Активных» до «потянуть вниз».
+            .onReceive(NotificationCenter.default.publisher(for: .orderChangedPush)) { _ in
+                Task { await vm.reload(keepPages: true) }
+            }
+            // Связь вернулась — лента могла устареть за время без сети.
+            .onChange(of: poller.connectionLost) { lost in
+                if !lost { Task { await vm.reload(keepPages: true) } }
+            }
             // iOS 16-совместимый пуш детали по deep link (navigationDestination(item:) — только iOS 17)
             .navigationDestination(isPresented: Binding(
                 get: { pushedOrderId != nil },
@@ -331,6 +345,11 @@ struct OrdersView: View {
                 openPushed(id)
             }
         }
+        // Экран не гаснет, только пока открыта вкладка «Заказы» и включён тумблер.
+        .onAppear { tabVisible = true; UIApplication.shared.isIdleTimerDisabled = keepScreenOn }
+        .onDisappear { tabVisible = false; UIApplication.shared.isIdleTimerDisabled = false }
+        // Тумблер переключают в «Ещё» — вкладка «Заказы» в это время не видна.
+        .onChange(of: keepScreenOn) { on in if tabVisible { UIApplication.shared.isIdleTimerDisabled = on } }
     }
 
     /// Под чипом «Активные» (он выбран по умолчанию) пустой экран писал
@@ -409,7 +428,7 @@ struct OrdersView: View {
                 } else {
                     FilterChip(title: "📅 Любой день", selected: false) { showDatePicker = true }
                 }
-                ForEach(Self.paymentChipValues, id: \.self) { value in
+                ForEach(paymentChipValues, id: \.self) { value in
                     FilterChip(title: value.map { $0 == "card_courier" ? "Карта" : PaymentLabels.type($0) } ?? "Любая оплата",
                                selected: vm.paymentFilter == value) {
                         vm.paymentFilter = value
@@ -421,7 +440,13 @@ struct OrdersView: View {
         }
     }
 
-    private static let paymentChipValues: [String?] = [nil, "cash", "card_courier", "sbp", "online_card"]
+    /// «Картой онлайн» — только если такие заказы есть в ленте (или фильтр уже выбран):
+    /// онлайн-оплата заказов на сервере выключена, и под чипом всегда было пусто.
+    private var paymentChipValues: [String?] {
+        let base: [String?] = [nil, "cash", "card_courier", "sbp"]
+        let online = vm.paymentFilter == "online_card" || vm.items.contains { $0.paymentType == "online_card" }
+        return online ? base + ["online_card"] : base
+    }
 
     static func dayTitle(_ d: Date) -> String {
         let cal = Calendar.current
@@ -431,6 +456,107 @@ struct OrdersView: View {
         f.locale = Locale(identifier: "ru_RU")
         f.dateFormat = cal.component(.year, from: d) == cal.component(.year, from: Date()) ? "d MMM" : "d MMM yyyy"
         return f.string(from: d)
+    }
+}
+
+/// Красная полоса «Нет связи»: опрос новых заказов дважды подряд не прошёл или
+/// iOS сообщает, что сети нет. Нажатие — проверить сейчас.
+struct OrdersConnectionBanner: View {
+    @ObservedObject var poller: NewOrderPoller
+
+    private static let hm: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    var body: some View {
+        if poller.connectionLost {
+            Button {
+                Task { await poller.tick() }
+            } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "wifi.slash")
+                        .font(.headline)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Нет связи с сервером — новые заказы не приходят")
+                            .font(.subheadline.weight(.bold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(subtitle)
+                            .font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Brand.red)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Нажмите, чтобы проверить связь")
+        }
+    }
+
+    private var subtitle: String {
+        guard let at = poller.lastOkAt else { return "Нажмите, чтобы проверить связь" }
+        return "Последнее обновление в \(Self.hm.string(from: at)). Нажмите, чтобы проверить"
+    }
+}
+
+/// «Ждёт 7 мин» у нового заказа; обновляется раз в минуту.
+struct OrderWaitLabel: View {
+    let since: Date
+
+    var body: some View {
+        TimelineView(.everyMinute) { ctx in
+            let mins = max(0, Int(ctx.date.timeIntervalSince(since) / 60))
+            let color: Color = mins >= 10 ? Brand.red : (mins >= 5 ? Brand.amber : Brand.muted)
+            Label(Self.text(mins), systemImage: "hourglass")
+                .font(.caption.weight(mins >= 5 ? .bold : .regular))
+                .foregroundColor(color)
+                .padding(.horizontal, mins >= 5 ? 8 : 0)
+                .padding(.vertical, mins >= 5 ? 3 : 0)
+                .background(mins >= 5 ? color.opacity(0.15) : Color.clear)
+                .clipShape(Capsule())
+                .accessibilityLabel("Заказ ждёт принятия \(Self.text(mins))")
+        }
+    }
+
+    static func text(_ mins: Int) -> String {
+        if mins < 1 { return "Ждёт меньше минуты" }
+        if mins < 60 { return "Ждёт \(mins) мин" }
+        let h = mins / 60
+        let m = mins % 60
+        return m == 0 ? "Ждёт \(h) ч" : "Ждёт \(h) ч \(m) мин"
+    }
+}
+
+/// «Ещё → Уведомления»: повторный сигнал по непринятым и «не гасить экран».
+struct OrderAlertSettingsRows: View {
+    @AppStorage(OrderAlertPrefs.repeatRingKey) private var repeatRing = true
+    @AppStorage(OrderAlertPrefs.keepScreenOnKey) private var keepScreenOn = false
+
+    var body: some View {
+        Toggle(isOn: $repeatRing) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Повторять сигнал, пока заказ не принят")
+                Text("Раз в минуту, пока приложение открыто")
+                    .font(.caption).foregroundColor(Brand.muted)
+            }
+        }
+        .tint(Brand.green)
+        Toggle(isOn: $keepScreenOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Не гасить экран на «Заказах»")
+                Text("Для телефона или планшета на стойке: экран не гаснет, пока открыта вкладка «Заказы»")
+                    .font(.caption).foregroundColor(Brand.muted)
+            }
+        }
+        .tint(Brand.green)
     }
 }
 
@@ -517,6 +643,11 @@ struct OrderRow: View {
             }
             .font(.caption)
             .foregroundColor(Brand.muted)
+            // Сколько новый заказ ждёт принятия: жёлтый после 5 мин, красный после 10.
+            // У предзаказа ориентир — «Ко времени» ниже, не время оформления.
+            if order.status == "new", (order.preorderAt ?? "").isEmpty, let created = DateFmt.parse(order.createdAt) {
+                OrderWaitLabel(since: created)
+            }
             // Предзаказ видно в ленте: время «к которому» важнее времени оформления.
             // Крупнее и с плашкой: мелкую строку легко пропустить, а от этого
             // времени зависит, когда начинать готовить.

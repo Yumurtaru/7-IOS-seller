@@ -59,6 +59,13 @@ final class ProductEditViewModel: ObservableObject {
     @Published private(set) var moderationHidden = false
     @Published private(set) var moderationReason = ""
     @Published var isAvailable = true
+    /// «В наличии», как сейчас на сервере (из карточки / после сохранения). При правке is_available уходит,
+    /// только если продавец переключил: иначе «Сохранить» описания возвращало блюдо на стоп, который за это
+    /// время сняли на станции или он истёк. nil — не знаем (сервер не прислал поле): шлём, как раньше.
+    private var availLoaded: Bool?
+    /// Тип, единица, вес и КБЖУ, как сейчас на сервере (паритет с Android ProductExtras orig): при правке
+    /// уходят только изменённые — иначе затирали то, что за это время поправили в кабинете. nil — шлём всё.
+    private var extrasLoaded: [String: String]?
     /// Маркированный товар (Честный ЗНАК) — признак для кассы.
     @Published var isMarked = false
     @Published var photos: [ProductPhoto] = []
@@ -249,6 +256,8 @@ final class ProductEditViewModel: ObservableObject {
             moderationReason = (p.moderationReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             status = moderationHidden ? "hidden" : (p.status ?? "active")
             isAvailable = p.isAvailable ?? true
+            availLoaded = p.isAvailable
+            extrasLoaded = extrasNow()
             isMarked = p.isMarked ?? false
             photos = p.photos ?? []
             serverSentTiers = p.priceTiers != nil
@@ -333,6 +342,26 @@ final class ProductEditViewModel: ObservableObject {
     private func dec(_ s: String) -> String? {
         let t = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
         return t.isEmpty ? nil : t
+    }
+
+    /// Ключи «доп. полей», которые при правке уходят только изменёнными.
+    private static let extraKeys = ["type", "unit", "weight", "calories", "proteins", "fats", "carbs"]
+
+    /// Текущие тип, единица, вес и КБЖУ строками формы.
+    private func extrasNow() -> [String: String] {
+        ["type": type, "unit": unit, "weight": weight, "calories": calories,
+         "proteins": proteins, "fats": fats, "carbs": carbs]
+    }
+
+    /// То же значение, что на сервере: тип и единица — строкой, числа — по значению (250 и 250,00 — одно).
+    private func sameExtra(_ key: String, _ a: String, _ b: String) -> Bool {
+        if key == "type" || key == "unit" { return a == b }
+        let x = dec(a), y = dec(b)
+        if x == nil || y == nil { return x == nil && y == nil }
+        if let dx = x.flatMap({ Money.strict($0, maxFraction: 3) }), let dy = y.flatMap({ Money.strict($0, maxFraction: 3) }) {
+            return dx == dy
+        }
+        return x == y
     }
 
     /// А2786: как нормализует сервер — края обрезаны, подряд идущие пробелы схлопнуты в один.
@@ -469,6 +498,17 @@ final class ProductEditViewModel: ObservableObject {
         if Bb.statusForSave(hidden: status == "hidden", moderationHidden: moderationHidden) == nil {
             fields.removeValue(forKey: "status")
         }
+        // Правка: «В наличии», тип, единица, вес и КБЖУ — только если продавец их поменял (ключа нет —
+        // сервер не трогает). Создание — как раньше, всё.
+        let extrasSent = extrasNow()
+        if productId != nil {
+            if let a = availLoaded, a == isAvailable { fields.removeValue(forKey: "is_available") }
+            if let o = extrasLoaded {
+                for k in Self.extraKeys where sameExtra(k, extrasSent[k] ?? "", o[k] ?? "") {
+                    fields.removeValue(forKey: k)
+                }
+            }
+        }
         do {
             // nil → явный null: makeRequest выкидывает nil-ключи (compactMapValues),
             // и сервер (saveProduct: «нет ключа — не трогаем») оставлял старое
@@ -478,6 +518,9 @@ final class ProductEditViewModel: ObservableObject {
             try await API.shared.saveProduct(id: id, fields: body)
             purchaseLoaded = purchasePrice
             receiptLoaded = receiptNow
+            // Теперь на сервере то, что ушло (не ушло — то же, что было).
+            availLoaded = isAvailable
+            extrasLoaded = extrasSent
             return true
         } catch {
             showSaveError(error, raw: error.localizedDescription)
@@ -500,6 +543,9 @@ final class ProductEditViewModel: ObservableObject {
             purchaseLoaded = purchasePrice
             receiptLoaded = Self.normReceipt(receiptName)
             receiptKnown = true
+            // Создание отправило всё — следующая правка сравнивается с этим.
+            availLoaded = isAvailable
+            extrasLoaded = extrasNow()
             pendingBody = nil
             unknownOutcome = false
             draftMaybeSent = false
@@ -548,15 +594,24 @@ final class ProductEditViewModel: ObservableObject {
         }
     }
 
-    func uploadPhoto(_ image: UIImage) async {
+    /// Лимит фото у товара на сервере.
+    static let photoMax = 5
+
+    /// Можно ли сейчас грузить фото: номер товара или nil (текст причины — в error).
+    private func photoUploadTarget() -> Int? {
         guard let id = productId else {
             error = "Сначала сохраните товар, потом добавьте фото"
-            return
+            return nil
         }
-        guard photos.count < 5 else { error = "Максимум 5 фото"; return }
-        guard !isUploading else { return }   // два снимка подряд: лимит 5 проверялся до ответа первого
+        guard photos.count < Self.photoMax else { error = "Максимум 5 фото"; return nil }
+        guard !isUploading else { return nil }   // два снимка подряд: лимит 5 проверялся до ответа первого
         // Идёт перестановка: её ответ перезаписал бы список и стёр только что загруженное фото.
-        guard !reorderingPhotos else { error = "Дождитесь, пока сохранится порядок фото"; return }
+        guard !reorderingPhotos else { error = "Дождитесь, пока сохранится порядок фото"; return nil }
+        return id
+    }
+
+    func uploadPhoto(_ image: UIImage) async {
+        guard let id = photoUploadTarget() else { return }
         isUploading = true
         error = nil
         defer { isUploading = false }
@@ -566,11 +621,61 @@ final class ProductEditViewModel: ObservableObject {
             error = "Не удалось подготовить фото к отправке — выберите другое или снимите заново"
             return
         }
+        _ = await uploadOne(productId: id, jpeg: data)
+    }
+
+    /// Несколько фото из галереи за раз (уже уменьшены пикером): по очереди, не больше «5 − уже есть».
+    /// Сбой на одном — останавливаемся (уже загруженные остаются). picked — сколько выбрано всего.
+    func uploadPhotos(_ datas: [Data], picked: Int) async {
+        guard !datas.isEmpty, let id = photoUploadTarget() else { return }
+        isUploading = true
+        error = nil
+        defer { isUploading = false }
+        let batch = Array(datas.prefix(max(0, Self.photoMax - photos.count)))
+        var done = 0
+        for d in batch {
+            if photos.count >= Self.photoMax { break }
+            // Пережимаем до 1600 px, как одиночное фото, — вне главного потока.
+            let jpeg = await Task.detached(operation: { () -> Data? in
+                guard let img = UIImage(data: d) else { return nil }
+                return ImageCompressor.jpegForUpload(img)
+            }).value
+            guard let jpeg = jpeg else {
+                error = "Не удалось подготовить фото к отправке — выберите другое"
+                return
+            }
+            guard await uploadOne(productId: id, jpeg: jpeg) else { return }
+            done += 1
+        }
+        let extra = datas.count - batch.count
+        let broken = max(0, picked - datas.count)
+        if batch.count > 1 || extra > 0 || broken > 0 {
+            var t = "Загружено фото: \(done)"
+            if extra > 0 { t += ". Больше 5 нельзя — ещё \(extra) не загружено" }
+            if broken > 0 { t += ". Не открылось: \(broken)" }
+            createdNotice = t
+        }
+    }
+
+    /// Одно фото; false — не загрузилось (текст — в error).
+    private func uploadOne(productId id: Int, jpeg data: Data) async -> Bool {
         do {
             let res = try await API.shared.uploadProductPhoto(productId: id, jpeg: data)
             photos.append(ProductPhoto(id: res.id, pathWebp: res.pathWebp, sortOrder: photos.count))
+            return true
         } catch {
-            self.error = error.localizedDescription
+            let raw = error.localizedDescription
+            // Исход неизвестен (обрыв, таймаут, 5xx): фото могло сохраниться (ключа повтора у загрузки нет).
+            // Без перечитывания повторная загрузка давала дубль, а счётчик «до 5 фото» врал (паритет с Android).
+            if API.keyedOutcomeUnknown(error), let fresh = try? await API.shared.product(id: id) {
+                let before = photos.count
+                photos = fresh.photos ?? photos
+                let msg = raw.hasSuffix(".") ? String(raw.dropLast()) : raw
+                self.error = photos.count > before ? msg + ". Фото сохранилось — список обновлён" : raw
+            } else {
+                self.error = raw
+            }
+            return false
         }
     }
 
@@ -693,6 +798,8 @@ struct ProductEditView: View {
     @State private var confirmClose = false
     /// А1328: обнуление остатка этого товара.
     @StateObject private var zero = ZeroStockFlow()
+    /// А5460: «Изменить остаток» (задать / прибавить / убавить) — лист.
+    @State private var showStockSet = false
 
     init(productId: Int?, categories: [SellerCategory], onDeleted: (() -> Void)? = nil,
          onClose: (() -> Void)? = nil, initialBarcode: String? = nil) {
@@ -736,6 +843,17 @@ struct ProductEditView: View {
 
     private var closeTitle: String {
         vm.unknownOutcome ? "Товар мог уже сохраниться" : "Закрыть новый товар?"
+    }
+
+    /// Остаток изменён: текст сервера — зелёной строкой, остаток перечитываем (правки формы не трогаем).
+    private func stockChanged(_ msg: String) {
+        vm.createdNotice = msg
+        Task { @MainActor in await vm.refreshStock() }
+    }
+
+    /// Фото из галереи (несколько за раз) — по очереди в карточку.
+    private func uploadPicked(_ datas: [Data], picked: Int) {
+        Task { @MainActor in await vm.uploadPhotos(datas, picked: picked) }
     }
 
     private func requestClose() {
@@ -989,9 +1107,17 @@ struct ProductEditView: View {
                 Task { if await vm.deleteProduct() { onDeleted?(); dismiss() } }
             }
         }
+        .sheet(isPresented: $showStockSet) {
+            if let pid = vm.productId {
+                StockCardSheet(productId: pid, unit: vm.unit.trimmingCharacters(in: .whitespaces),
+                               onDone: { msg in stockChanged(msg) })
+            }
+        }
         .sheet(isPresented: $showLibrary) {
-            PhotoLibraryPicker(onPick: { image in Task { await vm.uploadPhoto(image) } },
-                               onFail: { vm.error = $0 })
+            // Несколько фото за раз: лимит выбора — «5 − уже есть».
+            MultiPhotoLibraryPicker(limit: max(1, ProductEditViewModel.photoMax - vm.photos.count),
+                                    onPick: { datas, picked in uploadPicked(datas, picked: picked) },
+                                    onFail: { vm.error = $0 })
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { image in Task { await vm.uploadPhoto(image) } }
@@ -1052,6 +1178,9 @@ struct ProductEditView: View {
                 HStack {
                     Text(verbatim: stockText(q))
                     Spacer()
+                    Button("Изменить") { showStockSet = true }
+                        .buttonStyle(.borderless)
+                        .disabled(zero.busy || vm.isSaving)
                     Button("Обнулить", role: .destructive) {
                         Task { await zero.start(ids: [id]) }
                     }

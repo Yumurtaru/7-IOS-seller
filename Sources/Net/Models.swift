@@ -1592,8 +1592,13 @@ struct PriceAck: Decodable {
     private enum CodingKeys: String, CodingKey { case price; case priceOld = "price_old" }
 }
 
-/// GET /orders/new-count → {new}.
-struct NewCountData: Decodable { @LenientInt var new: Int? }
+/// GET /orders/new-count → {new, last_new_id}. last_new_id (S1-E3) — id самого
+/// свежего «нового» заказа (0 — новых нет); старый сервер поля не шлёт → nil.
+struct NewCountData: Decodable {
+    @LenientInt var new: Int?
+    @LenientInt var lastNewId: Int?
+    enum CodingKeys: String, CodingKey { case new; case lastNewId = "last_new_id" }
+}
 
 /// bulkProducts → число затронутых.
 struct AffectedAck: Decodable {

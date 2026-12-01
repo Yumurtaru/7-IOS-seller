@@ -68,9 +68,9 @@ struct SubstitutionItemRow: View {
         Text(line).font(.footnote).foregroundColor(Brand.text)
         switch s.status {
         case "pending":
-            let until = Substitution.hhmm(s.deadlineAt)
-            Text(until.map { "Ждём ответа клиента до \($0)" } ?? "Ждём ответа клиента")
-                .font(.footnote.weight(.semibold)).foregroundColor(Brand.accent)
+            // Живой обратный отсчёт: «до 20:05» статичной строкой не говорило,
+            // что время уже вышло. Саму карточку перечитывает OrderDetailView.
+            SubstitutionCountdown(deadlineAt: s.deadlineAt)
             if canAct, (item.lineId ?? 0) > 0 {
                 Button("Отозвать") {
                     let id = item.lineId ?? 0
@@ -102,6 +102,33 @@ struct SubstitutionItemRow: View {
                 .foregroundColor(Brand.green)
             }
         }
+    }
+}
+
+/// «Ждём ответа клиента: осталось 3:12 (до 20:05)», раз в секунду. Срок вышел —
+/// «Время ответа вышло — обновляем…» (карточка перечитается сама сразу после срока).
+struct SubstitutionCountdown: View {
+    let deadlineAt: String?
+
+    var body: some View {
+        if let end = DateFmt.parse(deadlineAt) {
+            TimelineView(.periodic(from: Date(), by: 1)) { ctx in
+                Text(Self.text(end: end, now: ctx.date, until: Substitution.hhmm(deadlineAt)))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundColor(end > ctx.date ? Brand.accent : Brand.amber)
+                    .monospacedDigit()
+            }
+        } else {
+            Text("Ждём ответа клиента")
+                .font(.footnote.weight(.semibold)).foregroundColor(Brand.accent)
+        }
+    }
+
+    static func text(end: Date, now: Date, until: String?) -> String {
+        let left = Int(end.timeIntervalSince(now).rounded(.up))
+        guard left > 0 else { return "Время ответа вышло — обновляем…" }
+        let tail = until.map { " (до \($0))" } ?? ""
+        return "Ждём ответа клиента: осталось " + String(format: "%d:%02d", left / 60, left % 60) + tail
     }
 }
 

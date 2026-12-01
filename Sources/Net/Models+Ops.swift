@@ -9,7 +9,8 @@ import SwiftUI
 //     price_alerts— кто ждёт снижения цены до target_price.
 //
 //  GET  /api/seller/reservations?status=&date=   → bare array
-//  POST /api/seller/reservations/{id}/status     → confirmed|rejected|cancelled|seated
+//  POST /api/seller/reservations/{id}/status     → confirmed|rejected|cancelled|seated|no_show
+//  POST /api/seller/reservations                 → новая бронь {date,time,guests,duration_min,table_id?,name,phone,comment}
 // ============================================================================
 
 struct WaitlistEntry: Decodable, Identifiable {
@@ -63,6 +64,16 @@ struct TableReservation: Decodable, Identifiable {
     let comment: String?
     let createdAt: String?
     let tableNumber: String?
+    @LenientInt var durationMin: Int?
+    // К-56 К4 (Deposit::decorate, аддитивно): депозит брони. Деньги строкой "0.00".
+    // deposit_status: none | pending (ждёт оплаты) | paid | applied (засчитан в чек) | refunded.
+    // deposit_note: forfeited:no_show | forfeited:late — остался заведению; refunded_* — возвращён.
+    @LenientDecimal var depositAmount: Decimal?
+    @LenientDecimal var depositPaid: Decimal?
+    let depositStatus: String?
+    let depositUrl: String?
+    let depositNote: String?
+    @LenientDecimal var depositRefunded: Decimal?
 
     var reservationId: Int { id ?? 0 }
 
@@ -70,12 +81,32 @@ struct TableReservation: Decodable, Identifiable {
         case id, name, phone, guests, date, time, status, comment
         case createdAt = "created_at"
         case tableNumber = "table_number"
+        case durationMin = "duration_min"
+        case depositAmount = "deposit_amount"
+        case depositPaid = "deposit_paid"
+        case depositStatus = "deposit_status"
+        case depositUrl = "deposit_url"
+        case depositNote = "deposit_note"
+        case depositRefunded = "deposit_refunded"
+    }
+}
+
+/// GET /api/seller/service-charge/deposit (раздел «Настройки»): нужен только срок
+/// refund_hours — до скольких часов до брони отмена возвращает депозит гостю.
+/// Нет права «Настройки» (403) — срока не знаем, окно отмены пишет правило словами.
+struct ReservationDepositSettings: Decodable {
+    @LenientBool var enabled: Bool?
+    @LenientInt var refundHours: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case enabled
+        case refundHours = "refund_hours"
     }
 }
 
 /// Подписи и цвета статусов брони — зеркало списка, который принимает сервер.
 enum ReservationLabels {
-    static let actionable = ["confirmed", "rejected", "cancelled", "seated"]
+    static let actionable = ["confirmed", "rejected", "cancelled", "seated", "no_show"]
 
     static func label(_ s: String?) -> String {
         switch s {

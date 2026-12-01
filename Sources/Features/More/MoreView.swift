@@ -461,6 +461,11 @@ struct MoreView: View {
                     NavigationLink { LoyaltyView() } label: {
                         Label("Программа лояльности", systemImage: "gift")
                     }
+                    // «Подари кофе» / «Подвешенный хлеб» (А5456): право «Клиенты», как в кабинете
+                    // (StaffAccess: gifts => customers). Продаётся на кассе — здесь настройки и отчёт.
+                    NavigationLink { TreatGiftsView() } label: {
+                        Label("Подарки и подвешенное", systemImage: "cup.and.saucer")
+                    }
                 }
             }
             .listRowBackground(Brand.card)
@@ -718,6 +723,20 @@ struct MoreView: View {
                 .disabled(!push.isSystemAllowed)
                 .opacity(push.isSystemAllowed ? 1 : 0.45)
             }
+            // Сигнал заказов на открытом приложении: повтор по непринятым и «не гасить экран».
+            OrderAlertSettingsRows()
+            // Паритет с Android: тумблеры фильтруют только показ на открытом приложении.
+            // Без пояснения «выключил чат, а в свёрнутом приложении всё равно приходит»
+            // выглядело как неработающая настройка.
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Тумблеры действуют, пока приложение открыто: выключенная категория не всплывает поверх работы, а у «Заказов, записей и доставки» выключается и звонок нового заказа. Когда приложение свёрнуто, уведомления показывает iPhone — их настраивают в Настройках iOS.")
+                    .font(.caption).foregroundColor(Brand.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Открыть Настройки iOS") { push.openSystemSettings() }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderless)
+            }
+            .padding(.vertical, 2)
         }
         .listRowBackground(Brand.card)
     }

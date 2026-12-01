@@ -81,9 +81,22 @@ struct WaitlistView: View {
 }
 
 // ============================================================================
-//  Брони столов — GET /api/seller/reservations, смена статуса.
-//  Статусы принимает сервер: confirmed | rejected | cancelled | seated.
+//  Брони столов — GET /api/seller/reservations?status=&date=, смена статуса,
+//  новая бронь (POST /api/seller/reservations).
+//  Статусы принимает сервер: confirmed | rejected | cancelled | seated | no_show.
 // ============================================================================
+
+extension Notification.Name {
+    /// Push «reservation» на открытом приложении (AppDelegate.willPresent): открытый
+    /// список броней перечитывается сам.
+    static let reservationPush = Notification.Name("yumurta.reservationPush")
+}
+
+/// Действие с бронью, которое ждёт подтверждения (отмена, отказ, «не пришли»).
+struct ReservationPendingAction {
+    let reservation: TableReservation
+    let status: String   // cancelled | rejected | no_show
+}
 
 @MainActor
 final class ReservationsViewModel: ObservableObject {
@@ -93,8 +106,33 @@ final class ReservationsViewModel: ObservableObject {
     /// позже нового, раньше перетирал экран данными не того фильтра.
     private var loadGen = 0
     @Published var error: String?
-    @Published var statusFilter: String? { didSet { if statusFilter != oldValue { items = []; state = .loading; loadGen += 1; Task { await load() } } } }
+    @Published var statusFilter: String? { didSet { if statusFilter != oldValue { reloadForFilter() } } }
+    /// День броней. По умолчанию «Сегодня» по часам заведения: хостес работает
+    /// с сегодняшними гостями, а не с последними 300 бронями за все даты.
+    @Published var dayMode: DayMode = .today { didSet { if dayMode != oldValue { reloadForFilter() } } }
+    @Published var pickedDay: Date = ShopTime.todayDate() {
+        didSet { if dayMode == .pick && pickedDay != oldValue { reloadForFilter() } }
+    }
     @Published var busyId: Int?
+    /// Новых заявок (pending) на другие дни — при фильтре по дню их не видно,
+    /// поэтому над списком плашка «показать».
+    @Published var otherPending = 0
+    /// refund_hours из настроек депозита; nil — неизвестно (нет права «Настройки»,
+    /// сбой) — тогда окно отмены пишет правило словами.
+    @Published var refundHours: Int?
+    private var depositSettingsTried = false
+
+    enum DayMode: String, CaseIterable {
+        case today, tomorrow, pick, all
+        var title: String {
+            switch self {
+            case .today: return "Сегодня"
+            case .tomorrow: return "Завтра"
+            case .pick: return "Дата"
+            case .all: return "Все даты"
+            }
+        }
+    }
 
     // П-22.8: «ожидает» на сервере — pending (status=new отдавал пустой список);
     // добавлены «Отклонены» и «Не пришли» (rejected, no_show).
@@ -104,21 +142,88 @@ final class ReservationsViewModel: ObservableObject {
         ("no_show", "Не пришли"),
     ]
 
+    /// Дата для ?date= (yyyy-MM-dd); nil — все даты.
+    var dateQuery: String? {
+        switch dayMode {
+        case .today: return ShopTime.ymd()
+        case .tomorrow: return ShopTime.ymd(Date().addingTimeInterval(86_400))
+        case .pick: return DateFmt.ymd(pickedDay)
+        case .all: return nil
+        }
+    }
+
+    private func reloadForFilter() {
+        items = []
+        state = .loading
+        loadGen += 1
+        Task { await load() }
+    }
+
     func load() async {
         loadGen += 1
         let myGen = loadGen
         if items.isEmpty { state = .loading }
+        let day = dateQuery
         do {
-            let fresh = try await API.shared.reservations(status: statusFilter)
+            let fresh = try await API.shared.reservations(status: statusFilter, date: day)
             guard myGen == loadGen else { return }
             items = fresh
             state = .loaded
         } catch is CancellationError {
             if myGen == loadGen && state == .loading { state = .idle }   // отмена: спиннер не должен висеть
+            return
         } catch {
             guard myGen == loadGen else { return }
             state = .failed(error.localizedDescription)
+            return
         }
+        await refreshOtherPending(day: day, gen: myGen)
+        if items.contains(where: { $0.depositStatus == "paid" }) { await loadDepositSettingsOnce() }
+    }
+
+    /// Новые заявки на другие дни (от сегодняшнего): без этого гость, оставивший
+    /// заявку на завтра, не был виден при фильтре «Сегодня».
+    private func refreshOtherPending(day: String?, gen: Int) async {
+        guard let day, statusFilter == nil || statusFilter == "pending" else {
+            otherPending = 0
+            return
+        }
+        guard let all = try? await API.shared.reservations(status: "pending"), gen == loadGen else { return }
+        let today = ShopTime.ymd()
+        otherPending = all.filter { r in
+            let d = r.date ?? ""
+            return d != day && d >= today
+        }.count
+    }
+
+    /// Показать все новые заявки (по плашке «ещё N на другие дни»). Два didSet подряд
+    /// дают два запроса — ответ первого отбрасывает loadGen.
+    func showAllPending() {
+        dayMode = .all
+        statusFilter = "pending"
+    }
+
+    private func loadDepositSettingsOnce() async {
+        guard !depositSettingsTried else { return }
+        depositSettingsTried = true
+        // Раздел «Сервисный сбор и депозит» — право «Настройки»: без него сервер ответит 403.
+        guard Session.shared.can("settings") else { return }
+        if let s = try? await API.shared.reservationDepositSettings() { refundHours = s.refundHours }
+    }
+
+    /// После новой брони — показать её день (иначе бронь на завтра «пропадала»).
+    func showDay(_ day: Date) {
+        let ymd = DateFmt.ymd(day)
+        if dayMode == .all || ymd == dateQuery {
+            Task { await load() }
+            return
+        }
+        if ymd == ShopTime.ymd() {
+            dayMode = .today          // didSet перечитает
+            return
+        }
+        pickedDay = day               // в режиме .pick didSet перечитает сам
+        if dayMode != .pick { dayMode = .pick }   // иначе перечитает смена режима
     }
 
     func setStatus(_ r: TableReservation, _ status: String) async {
@@ -144,78 +249,110 @@ final class ReservationsViewModel: ObservableObject {
     }
 }
 
+/// Тексты брони: начало по часам заведения, депозит в карточке и в окне отмены.
+enum ReservationText {
+    /// Начало брони по стенным часам заведения (date + time); не разобралось — nil.
+    static func start(_ r: TableReservation) -> Date? {
+        guard let d = r.date, d.count == 10, let t = r.time, t.count >= 5 else { return nil }
+        return ShopTime.wallDate(d + " " + String(t.prefix(5)))
+    }
+
+    /// Время брони уже наступило — можно отметить «Не пришли».
+    static func started(_ r: TableReservation, now: Date = Date()) -> Bool {
+        guard let s = start(r) else { return false }
+        return now >= s
+    }
+
+    private static func isClosed(_ r: TableReservation) -> Bool {
+        ["cancelled", "rejected", "no_show"].contains(r.status ?? "")
+    }
+
+    private static func amount(_ r: TableReservation) -> Decimal {
+        let paid = r.depositPaid ?? 0
+        return paid > 0 ? paid : (r.depositAmount ?? 0)
+    }
+
+    /// Строка депозита в карточке; nil — депозита нет.
+    static func depositLine(_ r: TableReservation) -> (text: String, color: Color)? {
+        let st = r.depositStatus ?? "none"
+        let sum = amount(r)
+        guard st != "none", sum > 0 else { return nil }
+        let money = Money.rub(sum)
+        let note = r.depositNote ?? ""
+        switch st {
+        case "pending":
+            // У закрытой брони «ждёт оплаты» ничего не значит — ссылку сервер уже отозвал.
+            if isClosed(r) { return nil }
+            if r.depositUrl?.isEmpty == false { return ("Депозит \(money) · ждёт оплаты", Brand.amber) }
+            return ("Депозит \(money) · не оплачен", Brand.amber)
+        case "paid":
+            if note.hasPrefix("forfeited") {
+                return ("Депозит \(money) · оплачен, остался заведению", Brand.muted)
+            }
+            if let back = r.depositRefunded, back > 0 {
+                return ("Депозит \(money) · возвращено гостю \(Money.rub(back))", Brand.muted)
+            }
+            return ("Депозит \(money) · оплачен", Brand.green)
+        case "applied":
+            return ("Депозит \(money) · засчитан в чек", Brand.green)
+        case "refunded":
+            return ("Депозит \(money) · возвращён гостю", Brand.muted)
+        default:
+            return ("Депозит \(money)", Brand.muted)
+        }
+    }
+
+    /// Что будет с депозитом при отмене/отказе/«не пришли» — как решает сервер
+    /// (Deposit::onCancel): отказ заведения — возврат всегда; «не пришли» — остаётся
+    /// заведению; отмена — возврат, если до брони не меньше refund_hours.
+    static func depositOnClose(_ r: TableReservation, status: String, refundHours: Int?) -> String? {
+        let st = r.depositStatus ?? "none"
+        let sum = amount(r)
+        guard st != "none", sum > 0 else { return nil }
+        let money = Money.rub(sum)
+        switch st {
+        case "pending":
+            if r.depositUrl?.isEmpty == false { return "Ссылка на оплату депозита перестанет действовать." }
+            return nil
+        case "applied":
+            return "Депозит \(money) уже засчитан в чек — сам он гостю не вернётся."
+        case "paid":
+            if (r.depositNote ?? "").hasPrefix("forfeited") { return "Депозит \(money) остаётся заведению." }
+            if status == "rejected" { return "Депозит \(money) вернётся гостю по СБП." }
+            if status == "no_show" { return "Депозит \(money) останется заведению." }
+            guard let h = refundHours else {
+                return "Депозит \(money) вернётся гостю, если до брони осталось не меньше срока возврата из настроек депозита; иначе останется заведению."
+            }
+            guard let s = start(r) else {
+                return "Депозит \(money) вернётся гостю, если до брони не меньше \(h) ч; иначе останется заведению."
+            }
+            let left = s.timeIntervalSinceNow / 3600
+            if left >= Double(h) { return "Депозит \(money) вернётся гостю по СБП." }
+            return "Депозит \(money) останется заведению: отмена позже чем за \(h) ч до брони."
+        default:
+            return nil
+        }
+    }
+}
+
 struct ReservationsView: View {
     @StateObject private var vm = ReservationsViewModel()
-    /// Паритет с Android: «Отклонить»/«Отменить» — с подтверждением. Кнопка стоит
-    /// вплотную к «Подтвердить», и промах отклонял бронь гостя без возврата.
-    @State private var confirmReject: TableReservation?
+    /// Паритет с Android: «Отклонить»/«Отменить»/«Не пришли» — с подтверждением.
+    /// Кнопка стоит вплотную к «Подтвердить», и промах отклонял бронь гостя без возврата.
+    @State private var confirmAction: ReservationPendingAction?
+    @State private var showCreate = false
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(ReservationsViewModel.chips, id: \.1) { value, title in
-                        FilterChip(title: title, selected: vm.statusFilter == value) { vm.statusFilter = value }
-                    }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 10)
-            }
+            dayChips
+            statusChips
+            if vm.otherPending > 0 { otherPendingBar }
             if let e = vm.error { InlineErrorBar(message: e) }
             List {
                 ForEach(vm.items) { r in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(r.name?.isEmpty == false ? r.name! : "Без имени")
-                                    .font(.subheadline.weight(.semibold)).foregroundColor(Brand.text)
-                                Text("\(DateFmt.day(r.date)) в \(DateFmt.time(r.time)) · гостей: \(r.guests ?? 0)")
-                                    .font(.caption).foregroundColor(Brand.muted)
-                                if let t = r.tableNumber, !t.isEmpty {
-                                    Text("стол №\(t)").font(.caption2).foregroundColor(Brand.muted)
-                                }
-                                if let c = r.comment, !c.isEmpty {
-                                    Text(c).font(.caption2).foregroundColor(Brand.muted).lineLimit(2)
-                                }
-                            }
-                            Spacer(minLength: 8)
-                            StatusBadge(text: ReservationLabels.label(r.status),
-                                        color: ReservationLabels.color(r.status))
-                        }
-                        // Телефон делаем кликабельным: бронь чаще всего надо
-                        // подтвердить звонком, а не кнопкой.
-                        if let phone = r.phone, !phone.isEmpty,
-                           let url = URL(string: "tel:\(phone.filter { $0.isNumber || $0 == "+" })") {
-                            Link(destination: url) {
-                                Label(phone, systemImage: "phone").font(.caption)
-                            }
-                            // Без стиля ссылка в строке List срабатывает от тапа по всей
-                            // строке — касание рядом с «Подтвердить» звонило гостю.
-                            .buttonStyle(.borderless)
-                        }
-                        // Права как на сервере (tables.php): статусы — orders.status,
-                        // отказ/отмена/«не пришли» — orders.cancel. Без права кнопка вела к 403.
-                        let canStatus = Session.shared.can("orders.status")
-                        let canCancel = Session.shared.can("orders.cancel")
-                        if (r.status == "new" || r.status == "pending" || r.status == "confirmed")
-                            && (canStatus || canCancel) {
-                            WrapHStack(spacing: 8) {
-                                if r.status != "confirmed" {
-                                    if canStatus { actionButton("Подтвердить", .green, r, "confirmed") }
-                                }
-                                if r.status == "confirmed" {
-                                    if canStatus { actionButton("Гости пришли", .green, r, "seated") }
-                                    // Подтверждённую бронь сервер не даёт «отклонить»
-                                    // (tables.php: confirmed → seated|cancelled|no_show,
-                                    // иначе 409) — только отменить.
-                                    if canCancel { rejectButton("Отменить", r) }
-                                } else if canCancel {
-                                    rejectButton("Отклонить", r)
-                                }
-                            }
-                        }
-                    }
-                    .padding(.vertical, 2)
-                    .listRowBackground(Brand.card)
+                    reservationRow(r)
+                        .padding(.vertical, 2)
+                        .listRowBackground(Brand.card)
                 }
             }
             .listStyle(.insetGrouped)
@@ -223,12 +360,21 @@ struct ReservationsView: View {
             .refreshable { await vm.load() }
             .listState(vm.state, isEmpty: vm.items.isEmpty,
                        emptyIcon: "calendar", emptyTitle: "Броней нет",
-                       emptySubtitle: "Заявки на бронь столов появятся здесь",
+                       emptySubtitle: emptySubtitle,
                        retry: { Task { await vm.load() } })
         }
         .background(Brand.bg.ignoresSafeArea())
         .navigationTitle("Брони столов")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { showCreate = true } label: { Label("Новая бронь", systemImage: "plus") }
+                    .accessibilityLabel("Новая бронь")
+            }
+        }
+        .sheet(isPresented: $showCreate) {
+            ReservationCreateSheet(onCreated: { day in vm.showDay(day) })
+        }
         // Не только .idle: ушли с экрана посреди первой загрузки — она отменилась,
         // состояние осталось .loading, и при возврате спиннер висел навсегда.
         .task { if vm.state != .loaded { await vm.load() } }
@@ -238,34 +384,184 @@ struct ReservationsView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             Task { await vm.load() }
         }
+        // Push «Новая бронь стола» на открытом приложении — список перечитывается сам.
+        .onReceive(NotificationCenter.default.publisher(for: .reservationPush)) { _ in
+            Task { await vm.load() }
+        }
         .confirmationDialog(
-            Text(confirmReject?.status == "confirmed" ? "Отменить бронь?" : "Отклонить бронь?"),
-            isPresented: Binding(get: { confirmReject != nil }, set: { if !$0 { confirmReject = nil } }),
+            Text(confirmTitle(confirmAction)),
+            isPresented: Binding(get: { confirmAction != nil }, set: { if !$0 { confirmAction = nil } }),
             titleVisibility: .visible,
-            presenting: confirmReject
-        ) { r in
-            // Подтверждённую бронь сервер только отменяет (cancelled), новую — отклоняет.
-            let cancel = r.status == "confirmed"
-            Button(cancel ? "Отменить бронь" : "Отклонить", role: .destructive) {
-                confirmReject = nil
-                Task { await vm.setStatus(r, cancel ? "cancelled" : "rejected") }
+            presenting: confirmAction
+        ) { a in
+            Button(confirmButtonTitle(a.status), role: .destructive) {
+                confirmAction = nil
+                Task { await vm.setStatus(a.reservation, a.status) }
             }
-            Button("Не менять", role: .cancel) { confirmReject = nil }
-        } message: { r in
-            Text(rejectSubtitle(r))
+            Button("Не менять", role: .cancel) { confirmAction = nil }
+        } message: { a in
+            Text(confirmMessage(a))
         }
     }
 
-    private func rejectSubtitle(_ r: TableReservation) -> String {
-        let who = (r.name ?? "").isEmpty ? "Гость" : (r.name ?? "")
-        return who + ", " + DateFmt.day(r.date) + " в " + DateFmt.time(r.time)
+    private var emptySubtitle: String {
+        switch vm.dayMode {
+        case .today: return "На сегодня броней нет. Новая бронь по звонку — кнопка «+» вверху"
+        case .tomorrow: return "На завтра броней нет"
+        case .pick: return "На этот день броней нет"
+        case .all: return "Заявки на бронь столов появятся здесь"
+        }
     }
 
-    private func rejectButton(_ title: String, _ r: TableReservation) -> some View {
-        Button(title) { confirmReject = r }
+    private var dayChips: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(ReservationsViewModel.DayMode.allCases, id: \.self) { m in
+                        FilterChip(title: m.title, selected: vm.dayMode == m) { vm.dayMode = m }
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            if vm.dayMode == .pick {
+                DatePicker("День брони", selection: $vm.pickedDay, displayedComponents: .date)
+                    .datePickerStyle(.compact)
+                    .environment(\.locale, Locale(identifier: "ru_RU"))
+                    .foregroundColor(Brand.text)
+                    .padding(.horizontal, 16)
+            }
+        }
+        .padding(.top, 10)
+    }
+
+    private var statusChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(ReservationsViewModel.chips, id: \.1) { value, title in
+                    FilterChip(title: title, selected: vm.statusFilter == value) { vm.statusFilter = value }
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+        }
+    }
+
+    private var otherPendingBar: some View {
+        Button { vm.showAllPending() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "bell.badge").foregroundColor(Brand.amber)
+                Text("Новых заявок на другие дни: \(vm.otherPending) — показать")
+                    .font(.footnote.weight(.semibold)).foregroundColor(Brand.text)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .background(Brand.card)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Показать все новые заявки")
+    }
+
+    @ViewBuilder
+    private func reservationRow(_ r: TableReservation) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(r.name?.isEmpty == false ? r.name! : "Без имени")
+                        .font(.subheadline.weight(.semibold)).foregroundColor(Brand.text)
+                    Text("\(DateFmt.day(r.date)) в \(DateFmt.time(r.time)) · гостей: \(r.guests ?? 0)")
+                        .font(.caption).foregroundColor(Brand.muted)
+                    if let t = r.tableNumber, !t.isEmpty {
+                        Text("стол №\(t)").font(.caption2).foregroundColor(Brand.muted)
+                    }
+                    if let c = r.comment, !c.isEmpty {
+                        Text(c).font(.caption2).foregroundColor(Brand.muted).lineLimit(2)
+                    }
+                    if let dep = ReservationText.depositLine(r) {
+                        Label(dep.text, systemImage: "banknote")
+                            .font(.caption.weight(.semibold)).foregroundColor(dep.color)
+                    }
+                }
+                Spacer(minLength: 8)
+                StatusBadge(text: ReservationLabels.label(r.status),
+                            color: ReservationLabels.color(r.status))
+            }
+            // Телефон делаем кликабельным: бронь чаще всего надо
+            // подтвердить звонком, а не кнопкой.
+            if let phone = r.phone, !phone.isEmpty,
+               let url = URL(string: "tel:\(phone.filter { $0.isNumber || $0 == "+" })") {
+                Link(destination: url) {
+                    Label(phone, systemImage: "phone").font(.caption)
+                }
+                // Без стиля ссылка в строке List срабатывает от тапа по всей
+                // строке — касание рядом с «Подтвердить» звонило гостю.
+                .buttonStyle(.borderless)
+            }
+            // «Не пришли» появляется в момент начала брони сам, без перерисовки списка:
+            // TimelineView пересчитывает условие раз в минуту.
+            TimelineView(.everyMinute) { ctx in
+                actionsRow(r, now: ctx.date)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func actionsRow(_ r: TableReservation, now: Date) -> some View {
+        // Права как на сервере (tables.php): статусы — orders.status,
+        // отказ/отмена/«не пришли» — orders.cancel. Без права кнопка вела к 403.
+        let canStatus = Session.shared.can("orders.status")
+        let canCancel = Session.shared.can("orders.cancel")
+        if (r.status == "new" || r.status == "pending" || r.status == "confirmed")
+            && (canStatus || canCancel) {
+            WrapHStack(spacing: 8) {
+                if r.status != "confirmed" {
+                    if canStatus { actionButton("Подтвердить", .green, r, "confirmed") }
+                }
+                if r.status == "confirmed" {
+                    if canStatus { actionButton("Гости пришли", .green, r, "seated") }
+                    // Время брони наступило, а гостей нет — «Не пришли» (no_show).
+                    // Раньше была только «Отменить»: гостю уходил push «Бронь отменена»,
+                    // депозит считался «поздняя отмена», а фильтр «Не пришли» пустовал.
+                    if canCancel && ReservationText.started(r, now: now) { closeButton("Не пришли", r, "no_show") }
+                    // Подтверждённую бронь сервер не даёт «отклонить»
+                    // (tables.php: confirmed → seated|cancelled|no_show,
+                    // иначе 409) — только отменить.
+                    if canCancel { closeButton("Отменить", r, "cancelled") }
+                } else if canCancel {
+                    closeButton("Отклонить", r, "rejected")
+                }
+            }
+        }
+    }
+
+    private func confirmTitle(_ a: ReservationPendingAction?) -> String {
+        switch a?.status {
+        case "no_show": return "Гости не пришли?"
+        case "cancelled": return "Отменить бронь?"
+        default: return "Отклонить бронь?"
+        }
+    }
+
+    private func confirmButtonTitle(_ status: String) -> String {
+        switch status {
+        case "no_show": return "Отметить «Не пришли»"
+        case "cancelled": return "Отменить бронь"
+        default: return "Отклонить"
+        }
+    }
+
+    private func confirmMessage(_ a: ReservationPendingAction) -> String {
+        let r = a.reservation
+        let who = (r.name ?? "").isEmpty ? "Гость" : (r.name ?? "")
+        let head = "\(who), \(DateFmt.day(r.date)) в \(DateFmt.time(r.time))"
+        guard let dep = ReservationText.depositOnClose(r, status: a.status, refundHours: vm.refundHours) else { return head }
+        return head + "\n" + dep
+    }
+
+    private func closeButton(_ title: String, _ r: TableReservation, _ status: String) -> some View {
+        Button(title) { confirmAction = ReservationPendingAction(reservation: r, status: status) }
             .font(.caption.weight(.semibold))
             .buttonStyle(.borderless)
-            .foregroundColor(.red)
+            .foregroundColor(status == "no_show" ? Brand.amber : Color.red)
             .disabled(vm.busyId != nil)
     }
 
@@ -275,5 +571,181 @@ struct ReservationsView: View {
             .buttonStyle(.borderless)
             .foregroundColor(color)
             .disabled(vm.busyId != nil)   // нажатие на другую бронь во время запроса молча терялось
+    }
+}
+
+// ============================================================================
+//  Новая бронь по звонку — POST /api/seller/reservations
+//  {date, time, guests, duration_min, table_id?, name, phone, comment}.
+//  Сервер сразу ставит «Подтверждена»; занятость и вместимость стола — 409 с текстом.
+// ============================================================================
+
+private struct ReservationCreateSheet: View {
+    let onCreated: (Date) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name = ""
+    @State private var phone = ""
+    @State private var guests = 2
+    @State private var day: Date = ShopTime.todayDate()
+    @State private var time: Date = ReservationCreateSheet.defaultTime()
+    @State private var duration = 120
+    @State private var tableId = 0
+    @State private var comment = ""
+    @State private var tables: [RestaurantTable] = []
+    @State private var sending = false
+    @State private var error: String?
+    /// Прошлое «Сохранить» кончилось обрывом/таймаутом/5xx — бронь могла создаться.
+    /// Повтор только после явного подтверждения, иначе за один звонок две брони.
+    @State private var outcomeUnknown = false
+    @State private var confirmResave = false
+
+    private static let durations: [(Int, String)] = [
+        (60, "1 ч"), (90, "1,5 ч"), (120, "2 ч"), (180, "3 ч"), (240, "4 ч"),
+    ]
+
+    /// Через час от «сейчас», округлено вверх до получаса — время по умолчанию.
+    nonisolated private static func defaultTime() -> Date {
+        let base = Date().addingTimeInterval(3600)
+        let step: TimeInterval = 1800
+        let rounded = (base.timeIntervalSinceReferenceDate / step).rounded(.up) * step
+        return Date(timeIntervalSinceReferenceDate: rounded)
+    }
+
+    private static let hhmm: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone.autoupdatingCurrent   // как показывает DatePicker
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    private var selectedTable: RestaurantTable? { tables.first { $0.id == tableId } }
+
+    /// Стол меньше компании — сервер ответит 409; говорим сразу.
+    private var seatsProblem: String? {
+        guard let t = selectedTable, let seats = t.seats, seats > 0, guests > seats else { return nil }
+        return "За столом №\(t.number ?? "") мест: \(seats) — для \(guests) гостей выберите другой стол"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Гость") {
+                    TextField("Имя", text: $name)
+                        .textContentType(.name)
+                    TextField("Телефон", text: $phone)
+                        .keyboardType(.phonePad)
+                        .textContentType(.telephoneNumber)
+                    Stepper("Гостей: \(guests)", value: $guests, in: 1...200)
+                }
+                .listRowBackground(Brand.card)
+                Section("Когда") {
+                    DatePicker("Дата", selection: $day, in: ShopTime.todayDate()..., displayedComponents: .date)
+                    DatePicker("Время", selection: $time, displayedComponents: .hourAndMinute)
+                    Picker("Длительность", selection: $duration) {
+                        ForEach(Self.durations, id: \.0) { d in Text(d.1).tag(d.0) }
+                    }
+                }
+                .environment(\.locale, Locale(identifier: "ru_RU"))
+                .listRowBackground(Brand.card)
+                if !tables.isEmpty {
+                    Section("Стол") {
+                        Picker("Стол", selection: $tableId) {
+                            Text("Без стола").tag(0)
+                            ForEach(tables) { t in
+                                Text(tableTitle(t)).tag(t.id)
+                            }
+                        }
+                        if let p = seatsProblem {
+                            Text(p).font(.footnote).foregroundColor(Brand.red)
+                        }
+                    }
+                    .listRowBackground(Brand.card)
+                }
+                Section("Комментарий") {
+                    TextField("Пожелания гостя", text: $comment, axis: .vertical)
+                        .lineLimit(1...4)
+                }
+                .listRowBackground(Brand.card)
+                if let error {
+                    Section { Text(error).font(.footnote).foregroundColor(Brand.red) }
+                        .listRowBackground(Color.clear)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Brand.bg.ignoresSafeArea())
+            .navigationTitle("Новая бронь")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Сохранить") {
+                        if outcomeUnknown { confirmResave = true } else { save() }
+                    }
+                        .disabled(sending || seatsProblem != nil)
+                }
+            }
+            .task { await loadTables() }
+            .confirmationDialog("Бронь могла сохраниться", isPresented: $confirmResave, titleVisibility: .visible) {
+                Button("Всё равно сохранить") { save() }
+                Button("Не сохранять", role: .cancel) {}
+            } message: {
+                Text("Проверьте список броней: если она там есть, повторное сохранение создаст вторую бронь.")
+            }
+        }
+    }
+
+    private func tableTitle(_ t: RestaurantTable) -> String {
+        var s = "№" + (t.number ?? "—")
+        if let seats = t.seats, seats > 0 { s += " · мест: \(seats)" }
+        if let z = t.zone, !z.isEmpty { s += " · " + z }
+        return s
+    }
+
+    /// Справочник столов — раздел «Настройки» (у хостес без этого права 403):
+    /// тогда бронь создаётся без стола, стол назначат при посадке.
+    private func loadTables() async {
+        guard tables.isEmpty, Session.shared.can("settings") else { return }
+        if let list = try? await API.shared.tables() {
+            tables = list.filter { $0.isActive != false && $0.id > 0 }
+        }
+    }
+
+    private func save() {
+        guard !sending else { return }
+        sending = true
+        error = nil
+        let dateStr = DateFmt.ymd(day)
+        let timeStr = Self.hhmm.string(from: time)
+        let chosenDay = day
+        let tid: Int? = tableId > 0 ? tableId : nil
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ph = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cm = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        let g = guests
+        let dur = duration
+        Task { @MainActor in
+            defer { sending = false }
+            do {
+                _ = try await API.shared.createReservation(
+                    date: dateStr, time: timeStr, guests: g, durationMin: dur,
+                    tableId: tid, name: n, phone: ph, comment: cm)
+                onCreated(chosenDay)
+                dismiss()
+            } catch is CancellationError {
+                return
+            } catch {
+                if API.keyedOutcomeUnknown(error) {
+                    // Таймаут/обрыв/5xx: сервер мог бронь уже создать — перечитываем список
+                    // и не даём молча нажать «Сохранить» ещё раз.
+                    outcomeUnknown = true
+                    onCreated(chosenDay)
+                    self.error = "Бронь могла сохраниться — проверьте список, прежде чем сохранять снова"
+                } else {
+                    self.error = error.localizedDescription
+                }
+            }
+        }
     }
 }

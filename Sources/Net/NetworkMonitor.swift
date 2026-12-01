@@ -16,12 +16,23 @@ final class NetworkMonitor: @unchecked Sendable {
         return !online
     }
 
+    /// Сеть пропала или вернулась (рассылается на главном потоке, только при смене
+    /// состояния). Его слушает NewOrderPoller: полоса «Нет связи» и опрос сразу при возврате.
+    static let changedNotification = Notification.Name("yumurta.networkChanged")
+
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self = self else { return }
+            let now = (path.status == .satisfied)
             self.lock.lock()
-            self.online = (path.status == .satisfied)
+            let changed = self.online != now
+            self.online = now
             self.lock.unlock()
+            if changed {
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: NetworkMonitor.changedNotification, object: nil)
+                }
+            }
         }
         monitor.start(queue: DispatchQueue(label: "network.monitor"))
     }

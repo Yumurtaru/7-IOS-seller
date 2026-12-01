@@ -253,7 +253,14 @@ struct PosSalesView: View {
                     // на старой базе там нули, и две пустые плитки только мешают.
                     if s.hasSplit == true {
                         tile("Наличными", Money.rub(s.cash))
-                        tile("Картой", Money.rub(s.card))
+                        // А953: «Картой» на сервере включает оплату подарочными картами —
+                        // показываем банковскую часть и сертификаты отдельной плиткой,
+                        // иначе «Картой» не сходилось с терминалом на сумму сертификатов.
+                        let gift = max(s.paidGift ?? 0, 0)
+                        tile("Картой", Money.rub(max((s.card ?? 0) - gift, 0)))
+                        if gift > 0 {
+                            tile("Подарочными картами", Money.rub(gift))
+                        }
                     }
                     // Выручка уже за вычетом возвратов, а нал и карта — нет:
                     // показываем возвраты, чтобы шапка сходилась (как на сайте).
@@ -339,6 +346,10 @@ struct PosSalesView: View {
                             Text(DateFmt.short(r.createdAt)).font(.caption).foregroundColor(Brand.muted)
                             Text("позиций: \(r.positions ?? 0) · \(payText(r))")
                                 .font(.caption2).foregroundColor(Brand.muted)
+                            if let g = r.paidGift, g > 0 {
+                                Text("в т. ч. сертификат \(Money.rub(g))")
+                                    .font(.caption2).foregroundColor(Brand.muted)
+                            }
                         }
                         Spacer(minLength: 8)
                         VStack(alignment: .trailing, spacing: 4) {

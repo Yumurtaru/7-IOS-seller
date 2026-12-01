@@ -23,4 +23,22 @@ extension API {
     func setReservationStatus(id: Int, status: String) async throws {
         _ = try await post("api/seller/reservations/\(id)/status", body: ["status": status], as: Phase2BoolAck.self)
     }
+
+    /// Новая бронь из приложения (звонок гостя). Сервер (tables.php) ставит её сразу
+    /// «Подтверждена»; стол — только свой; вместимость и занятость стола — 409 с текстом.
+    /// date "yyyy-MM-dd", time "HH:mm" — стенные часы заведения.
+    func createReservation(date: String, time: String, guests: Int, durationMin: Int,
+                           tableId: Int?, name: String, phone: String, comment: String) async throws -> Int? {
+        var body: [String: Any?] = [
+            "date": date, "time": time, "guests": guests, "duration_min": durationMin,
+            "name": name, "phone": phone, "comment": comment,
+        ]
+        if let tableId, tableId > 0 { body["table_id"] = tableId }
+        return try await post("api/seller/reservations", body: body, as: IdAck.self).id
+    }
+
+    /// Настройка депозита брони — нужен refund_hours для окна отмены.
+    func reservationDepositSettings() async throws -> ReservationDepositSettings {
+        try await get("api/seller/service-charge/deposit", as: ReservationDepositSettings.self)
+    }
 }
