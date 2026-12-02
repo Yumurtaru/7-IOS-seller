@@ -429,14 +429,20 @@ struct DashboardView: View {
     }
 
     // ── График 14 дней ───────────────────────────────────────────────────────
+    /// Первый день графика (13 дней назад) по календарю города заведения.
+    private static func chartFirstDay() -> String {
+        var shopCal = Calendar(identifier: .gregorian)
+        shopCal.timeZone = ShopTime.current
+        return ShopTime.ymd(shopCal.date(byAdding: .day, value: -13, to: Date()) ?? Date())
+    }
+
     private func chartCard(_ d: DashboardData) -> some View {
         SectionCard(title: "Выручка за 14 дней") {
             let raw = d.chart ?? []
             // Дозаполняем 14 дней нулями (как на Android): «сегодня» — по часам города заведения.
             let lastDay = ShopTime.ymd()
-            var shopCal = Calendar(identifier: .gregorian)
-            shopCal.timeZone = ShopTime.current
-            let firstDay = ShopTime.ymd(shopCal.date(byAdding: .day, value: -13, to: Date()) ?? Date())
+            // Присваивание внутри @ViewBuilder — ошибка компиляции; календарь считаем в отдельной функции.
+            let firstDay = Self.chartFirstDay()
             let points = DayFill.fill(raw, from: firstDay, to: lastDay,
                                       key: { $0.d }, zero: { ChartPoint(d: $0, cnt: 0, rev: 0) })
             if raw.isEmpty {
