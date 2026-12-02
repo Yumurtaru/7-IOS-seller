@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI   // AttributeScopes.SwiftUIAttributes (подчёркивание ссылки)
 
 // Волна 53/59 (SI-1): паритет с Android core/ChatLinks.kt. Ссылки (http/https) и телефоны в тексте
 // сообщения чата. Только эти схемы; концевая пунктуация в ссылку не входит. Диапазоны — в UTF-16
@@ -64,7 +65,7 @@ enum ChatLinks {
                   let lo = AttributedString.Index(sr.lowerBound, within: attr),
                   let hi = AttributedString.Index(sr.upperBound, within: attr) else { continue }
             attr[lo..<hi].link = url
-            attr[lo..<hi].underlineStyle = .single
+            attr[lo..<hi][AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] = .single
         }
         return attr
     }
