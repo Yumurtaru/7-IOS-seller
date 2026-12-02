@@ -638,6 +638,15 @@ struct OrderDetailView: View {
         return String(c.dropLast(tail.count))
     }
 
+    /// Круг К: запись перенесена — перечитать карточку и сказать об этом.
+    private func rescheduled() {
+        Task {
+            await vm.load()
+            vm.actionNotice = "Запись перенесена"
+            onChanged?()
+        }
+    }
+
     // ── Действия по статусу ──────────────────────────────────────────────────
     private func actionsCard(_ o: OrderDetail) -> some View {
         // Смена статуса и отмена — разные права внутри «Заказов»: сборщику
@@ -704,6 +713,11 @@ struct OrderDetailView: View {
                     .font(.footnote)
                     .foregroundColor(Brand.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // Круг К: перенос записи на другое окно той же услуги.
+            if isAppt && lodging == nil && (o.status == "new" || o.status == "accepted")
+                && Session.shared.can("orders.status") {
+                OrderRescheduleButton(orderId: vm.orderId) { rescheduled() }
             }
             if !next.isEmpty || cancellable || serveNext != nil {
                 VStack(spacing: 8) {

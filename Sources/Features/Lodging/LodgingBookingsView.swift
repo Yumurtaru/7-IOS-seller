@@ -256,7 +256,7 @@ struct LodgingBookingsView: View {
                     ForEach(vm.items) { b in
                         LodgingBookingCard(booking: b, serverToday: vm.today?.date, onChat: {
                             if let oid = b.orderId, oid > 0 { sheet = .chat(oid) }
-                        }) { to in
+                        }, onEdit: editAction(b)) { to in
                             if to == "cancelled" || to == "no_show" {
                                 sheet = .note(LodgingNoteTarget(booking: b, status: to))
                             } else {
@@ -301,6 +301,8 @@ struct LodgingBookingsView: View {
                     LodgingCounterBookingSheet(vm: vm)
                 case .chat(let oid):
                     OrderChatView(orderId: oid).id(oid)
+                case .move(let b):
+                    LodgingBookingMoveSheet(booking: b) { bookingMoved() }
                 }
             }
             .task { await vm.load(silent: true) }
@@ -329,6 +331,23 @@ struct LodgingBookingsView: View {
                 router.openOrderId = nil
                 sheet = .chat(id)
             }
+        }
+    }
+
+    /// Круг К: «Изменить бронь» — только с правом «Заказы → смена статуса».
+    private func editAction(_ b: LodgingBooking) -> (() -> Void)? {
+        guard Session.shared.can("orders.status") else { return nil }
+        return {
+            vm.error = nil
+            sheet = .move(b)
+        }
+    }
+
+    /// Круг К: бронь изменена — перечитать список и сказать об этом.
+    private func bookingMoved() {
+        Task {
+            await vm.load()
+            vm.info = "Бронь изменена"
         }
     }
 
@@ -389,9 +408,11 @@ enum LodgingBookingsSheet: Identifiable {
     case note(LodgingNoteTarget)
     case counter
     case chat(Int)
+    case move(LodgingBooking)
 
     var id: String {
         switch self {
+        case .move(let b): return "move-\(b.id)"
         case .note(let t): return "note-\(t.id)"
         case .chat(let oid): return "chat-\(oid)"
         case .counter:     return "counter"
@@ -412,6 +433,8 @@ private struct LodgingBookingCard: View {
     let serverToday: String?
     /// Круг Г: «Написать гостю» — чат по заказу брони.
     let onChat: () -> Void
+    /// Круг К: «Изменить бронь» (nil — нет права).
+    var onEdit: (() -> Void)? = nil
     let onAction: (String) -> Void
 
     var body: some View {
@@ -479,11 +502,15 @@ private struct LodgingBookingCard: View {
             if let n = booking.sellerNote, !n.isEmpty {
                 Text("Заметка: \(n)").font(.caption).foregroundColor(Brand.muted)
             }
-            if !actions.isEmpty || (booking.orderId ?? 0) > 0 {
+            if !actions.isEmpty || (booking.orderId ?? 0) > 0 || canEdit {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(actions, id: \.0) { status, title, color in
                             LodgingActionButton(title: title, color: color) { onAction(status) }
+                        }
+                        if canEdit, let edit = onEdit {
+                            LodgingActionButton(title: "Изменить бронь", color: Brand.accent.opacity(0.15),
+                                                textColor: Brand.accent) { edit() }
                         }
                         if (booking.orderId ?? 0) > 0 {
                             LodgingActionButton(title: "Написать гостю", color: Brand.accent.opacity(0.15),
@@ -497,6 +524,12 @@ private struct LodgingBookingCard: View {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// Круг К: изменить можно бронь «держим / ожидает / подтверждена / заселён».
+    private var canEdit: Bool {
+        guard onEdit != nil else { return false }
+        return ["hold", "pending", "confirmed", "checked_in"].contains(booking.status ?? "")
     }
 
     /// Только переходы, которые разрешает сервер для текущего статуса И для

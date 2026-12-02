@@ -582,6 +582,12 @@ final class API {
         try await perform(makeRequest("POST", path, jsonBody: body), as: type, detailed: true)
     }
 
+    /// Круг К: как postDetailed, но 4xx без JSON тоже приходит APIDetailedError со статусом
+    /// (404 веб-сервера = «ручки нет»). Без повторов.
+    func postDetailedStatus<T: Decodable>(_ path: String, body: [String: Any?] = [:], as type: T.Type) async throws -> T {
+        try await perform(makeRequest("POST", path, jsonBody: body), as: type, detailed: true, statusOnBareError: true)
+    }
+
     /// Как postDetailed, но ответ ждём до 90 с (долгая серверная операция: проводка прихода). Без повторов.
     func postDetailedLong<T: Decodable>(_ path: String, body: [String: Any?] = [:], as type: T.Type) async throws -> T {
         var req = makeRequest("POST", path, jsonBody: body)

@@ -18,6 +18,9 @@ final class BookingsViewModel: ObservableObject {
         didSet { if statusFilter != oldValue { items = []; state = .loading; loadGen += 1; Task { await load() } } }
     }
     @Published var actionError: String?
+    /// Круг К: период «с–по» (ГГГГ-ММ-ДД, до 31 дня). nil — без периода, как раньше.
+    @Published var periodFrom: String?
+    @Published var periodTo: String?
     /// Пояснение после действия (не ошибка): например, «не пришёл» отмечен
     /// позже дня визита, и сервер закрыл запись как выполненную.
     @Published var actionNotice: String?
@@ -32,9 +35,22 @@ final class BookingsViewModel: ObservableObject {
         let myGen = loadGen
         if items.isEmpty { state = .loading }
         do {
-            let fresh = try await API.shared.bookings(status: statusFilter)
+            let fresh: [Booking]
+            if let f = periodFrom, let t = periodTo {
+                fresh = try await API.shared.bookingsPeriod(status: statusFilter, from: f, to: t)
+            } else {
+                fresh = try await API.shared.bookings(status: statusFilter)
+            }
             guard myGen == loadGen else { return }
-            items = fresh
+            // Старый сервер игнорирует from/to — дофильтровываем по дате записи (первые 10 символов).
+            if let f = periodFrom, let t = periodTo {
+                items = fresh.filter { b in
+                    let d = String((b.date ?? "").prefix(10))
+                    return d.count == 10 && d >= f && d <= t
+                }
+            } else {
+                items = fresh
+            }
             state = .loaded
             NewOrderPoller.shared.acknowledge()
         } catch is CancellationError {
@@ -43,6 +59,16 @@ final class BookingsViewModel: ObservableObject {
             guard myGen == loadGen else { return }
             state = .failed(error.localizedDescription)
         }
+    }
+
+    /// Круг К: выбор периода (nil, nil — сброс). Список перечитывается сразу.
+    func setPeriod(from: String?, to: String?) {
+        periodFrom = from
+        periodTo = to
+        items = []
+        state = .loading
+        loadGen += 1
+        Task { await load() }
     }
 
     /// Переход уже идёт: двойное «Подтвердить» слало два, второй — с ошибкой.
@@ -109,6 +135,7 @@ struct BookingsView: View {
                                 BookingRow(booking: booking,
                                            onStatus: { s in Task { await vm.setStatus(booking, to: s) } },
                                            onChat: { if let oid = booking.orderId { chatOrderId = oid } },
+                                           onMoved: { moved() },
                                            busy: vm.acting)
                                     .listRowBackground(Brand.card)
                             }
@@ -169,9 +196,20 @@ struct BookingsView: View {
         }
     }
 
+    /// Круг К: запись перенесена — перечитать список и сказать об этом.
+    private func moved() {
+        Task {
+            await vm.load()
+            vm.actionNotice = "Запись перенесена"
+        }
+    }
+
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                BookingPeriodChip(from: vm.periodFrom, to: vm.periodTo,
+                                  onApply: { f, t in vm.setPeriod(from: f, to: t) },
+                                  onReset: { vm.setPeriod(from: nil, to: nil) })
                 ForEach(BookingsViewModel.statusChips, id: \.1) { value, title in
                     FilterChip(title: title, selected: vm.statusFilter == value) {
                         vm.statusFilter = value
@@ -188,6 +226,8 @@ struct BookingRow: View {
     let booking: Booking
     let onStatus: (String) -> Void
     let onChat: () -> Void
+    /// Круг К: запись перенесена (список перечитывается снаружи).
+    var onMoved: () -> Void = {}
     var busy = false
     /// «Отменить» стоит вплотную к «Подтвердить» — одно касание отменяло запись
     /// клиента без вопроса.
@@ -315,6 +355,10 @@ struct BookingRow: View {
                 // «Чат» — и у выполненных, и у отменённых записей (как на Android).
                 if booking.orderId != nil {
                     smallButton("Чат", color: Brand.chip, textColor: Brand.text) { onChat() }
+                }
+                // Круг К: перенос — пока запись новая или подтверждена и есть право.
+                if (s == "new" || s == "accepted") && canStatus && booking.orderId != nil {
+                    BookingRescheduleButton(booking: booking, onDone: onMoved)
                 }
             }
             .padding(.top, 2)

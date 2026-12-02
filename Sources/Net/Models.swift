@@ -1281,9 +1281,12 @@ struct Booking: Decodable, Identifiable {
     @LenientInt var guests: Int?
     @LenientInt var capacity: Int?
     @LenientInt var slots: Int?
+    /// Круг К: услуга записи — по ней ищутся свободные окна для переноса. Нет поля — nil.
+    @LenientInt var serviceId: Int?
 
     enum CodingKeys: String, CodingKey {
         case date, service, price, master, status, total, client, phone, comment, guests, capacity, slots
+        case serviceId = "service_id"
         case slotId = "slot_id"
         case timeStart = "time_start"
         case timeEnd = "time_end"
