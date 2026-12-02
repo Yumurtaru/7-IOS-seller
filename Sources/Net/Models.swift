@@ -1827,7 +1827,7 @@ extension Array where Element == SellerCategory {
         func walk(_ c: SellerCategory, _ depth: Int) {
             if seen.contains(c.categoryId) { return }
             seen.insert(c.categoryId)
-            out.append((cat: c, depth: min(depth, 2)))
+            out.append((cat: c, depth: Swift.min(depth, 2)))
             for k in kids[c.categoryId] ?? [] { walk(k, depth + 1) }
         }
         for r in roots { walk(r, 0) }
