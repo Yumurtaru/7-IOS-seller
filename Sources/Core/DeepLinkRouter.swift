@@ -138,6 +138,8 @@ final class DeepLinkRouter: ObservableObject {
             ?? userInfo["shop_id"] as? Int
         let productId = (userInfo["product_id"] as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
             ?? userInfo["product_id"] as? Int
+        let docId = (userInfo["doc_id"] as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            ?? userInfo["doc_id"] as? Int
 
         // П-21.1: push без type — переход по ключу screen (бронь жилья).
         let screen = userInfo["screen"] as? String
@@ -154,7 +156,7 @@ final class DeepLinkRouter: ObservableObject {
         lastPushAt = Date()
 
         guard let sid = shopId else {
-            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId); return
+            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId, docId: docId); return
         }
         // Push другого магазина (ответ на заявку №17): сначала переключаем
         // магазин — иначе заказ открывался в чужом и был «не найден».
@@ -187,14 +189,14 @@ final class DeepLinkRouter: ObservableObject {
                 await s.switchShop(to: sid)
                 guard s.activeShopId == sid else { return }   // не переключилось — ошибку покажет bootError
             }
-            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId)
+            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId, docId: docId)
         }
     }
 
     /// Сначала «полезная нагрузка», вкладка — последней: подписчики видят её целиком.
     /// Неизвестный type (и push без перехода: approval, пустой data) — просто
     /// открытое приложение.
-    private func route(type: String?, orderId: Int?, returnId: Int?, screen: String? = nil, callId: Int? = nil, productId: Int? = nil) {
+    private func route(type: String?, orderId: Int?, returnId: Int?, screen: String? = nil, callId: Int? = nil, productId: Int? = nil, docId: Int? = nil) {
         switch type {
         // А58/П-21.1: «курьер не смог доставить» (order_returned), отмена заказа
         // и сбой передачи на кассу — тоже про конкретный заказ: открываем его.
@@ -275,6 +277,22 @@ final class DeepLinkRouter: ObservableObject {
         // Автозаказ поставщику — «Закупки».
         case "purchase_autoorder":
             openSection = "purchases"
+            requestedTab = "more"
+        // Круг В: «Меркурий» (VetisWork::notify: новые ВСД, 6 ч / 2 ч до срока, просрочка, ошибка
+        // гашения, сводка) — «Ещё» → «Меркурий (ВСД)». Без права «Склад» MoreView гасит переход.
+        case "vetis":
+            openSection = "vetis"
+            requestedTab = "more"
+        // Круг В, п. 7: ЭДО (Edo::notify: новый УПД/УКД, ждёт подписи, ответ не отправлен,
+        // аннулирован/отклонён) — «Ещё» → «ЭДО (входящие)». Без права «Склад» MoreView гасит переход.
+        case "edo":
+            openSection = "edo"
+            requestedTab = "more"
+        // Круг В, п. 8: «Честный ЗНАК» (Crpt::notifyShop: документ принят/отклонён, черновик с кассы,
+        // срок вывода) — «Ещё» → «Честный ЗНАК». Без права «Склад» MoreView гасит переход.
+        // Push кег (screen=marking без doc_id) — вкладка «Кеги и краны»; с doc_id — «Документы».
+        case "crpt":
+            openSection = (docId ?? 0) > 0 ? "marking" : "marking_kegs"
             requestedTab = "more"
         // Сдача наличных курьером не принята — «Курьеры Yumurta» → расчёты (call_id 0).
         case "handover_rejected":

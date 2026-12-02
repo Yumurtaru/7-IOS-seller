@@ -85,6 +85,18 @@ struct MoreView: View {
                 } else if pushSection == "purchases" {
                     // purchase_autoorder.
                     PurchaseOrdersView()
+                } else if pushSection == "vetis" {
+                    // Круг В: push «Меркурий» (новые ВСД, срок гашения, ошибка гашения).
+                    VetisView()
+                } else if pushSection == "edo" {
+                    // Круг В, п. 7: push ЭДО (новый УПД, ждёт подписи, ответ не отправлен).
+                    EdoInboxView()
+                } else if pushSection == "marking" {
+                    // Круг В, п. 8: push «Честный ЗНАК» (документ принят/отклонён, черновик с кассы) — вкладка «Документы».
+                    MarkingView(startTab: 2)
+                } else if pushSection == "marking_kegs" {
+                    // Push кег (подтвердить кегу на кране, срок кеги) — вкладка «Кеги и краны».
+                    MarkingView(startTab: 1)
                 }
             }
             // А78: пункт «Курьеры Yumurta» — после ответа сервера, для каждой организации.
@@ -176,6 +188,12 @@ struct MoreView: View {
         // Как у пунктов меню «Настройки магазина» и «Закупки».
         case "shop_settings": return session.can("settings")
         case "purchases": return hasGoods && session.can("suppliers")
+        // Круг В: «Меркурий (ВСД)» — как у пункта меню (склад, право «Склад»).
+        case "vetis": return hasGoods && session.can("warehouse")
+        // Круг В, п. 7: «ЭДО (входящие)» — как у пункта меню (склад, право «Склад»).
+        case "edo": return hasGoods && session.can("warehouse")
+        // Круг В, п. 8: «Честный ЗНАК» — как у пункта меню (склад, право «Склад»).
+        case "marking", "marking_kegs": return hasGoods && session.can("warehouse")
         default: return false
         }
     }
@@ -512,19 +530,32 @@ struct MoreView: View {
     // ── Персонал (Фаза 2) ────────────────────────────────────────────────────
     @ViewBuilder
     private var staffSection: some View {
-        if session.can("employees") {
+        // Круг В (п. 16): «Чаевые» — право «Финансы» (только ресторан, как в кабинете),
+        // поэтому группа видна и сотруднику с одними «Финансами».
+        let tips = session.shopType == "cafe" && session.can("finance")
+        if session.can("employees") || tips {
             Section("Персонал") {
-                NavigationLink { EmployeesView() } label: {
-                    Label("Сотрудники", systemImage: "person.3")
+                if session.can("employees") {
+                    NavigationLink { EmployeesView() } label: {
+                        Label("Сотрудники", systemImage: "person.3")
+                    }
+                    NavigationLink { RolesView() } label: {
+                        Label("Роли и права", systemImage: "lock.shield")
+                    }
+                    NavigationLink { ShiftsView() } label: {
+                        Label("Смены", systemImage: "clock.arrow.circlepath")
+                    }
+                    NavigationLink { StaffTimesheetView() } label: {
+                        Label("Табель", systemImage: "clock.badge.checkmark")
+                    }
+                    NavigationLink { VacanciesView() } label: {
+                        Label("Вакансии и отклики", systemImage: "person.badge.plus")
+                    }
                 }
-                NavigationLink { RolesView() } label: {
-                    Label("Роли и права", systemImage: "lock.shield")
-                }
-                NavigationLink { ShiftsView() } label: {
-                    Label("Смены", systemImage: "clock.arrow.circlepath")
-                }
-                NavigationLink { VacanciesView() } label: {
-                    Label("Вакансии и отклики", systemImage: "person.badge.plus")
+                if tips {
+                    NavigationLink { TipsReportView() } label: {
+                        Label("Чаевые", systemImage: "hands.sparkles")
+                    }
                 }
             }
             .listRowBackground(Brand.card)
@@ -574,6 +605,19 @@ struct MoreView: View {
                         NavigationLink { ReplenishmentView() } label: {
                             Label("План закупок", systemImage: "chart.line.uptrend.xyaxis")
                         }
+                    }
+                    // Круг В, п. 8: «Честный ЗНАК» — проверка кода камерой, краны и кеги. Право «Склад», как в кабинете.
+                    NavigationLink { MarkingView() } label: {
+                        Label("Честный ЗНАК", systemImage: "checkmark.seal")
+                    }
+                    // Круг В, п. 6: «Меркурий (ВСД)» — входящие ВСД, гашение при приёмке, приход. Право «Склад», как в кабинете.
+                    NavigationLink { VetisView() } label: {
+                        Label("Меркурий (ВСД)", systemImage: "checkmark.shield")
+                    }
+                    // Круг В, п. 7: «ЭДО (входящие)» — УПД поставщиков, сверка кодов камерой, приход,
+                    // «Принять» облачной подписью. Право «Склад», как в кабинете.
+                    NavigationLink { EdoInboxView() } label: {
+                        Label("ЭДО (входящие)", systemImage: "tray.and.arrow.down")
                     }
                     NavigationLink { WarehouseSettingsView() } label: {
                         Label("Настройки склада", systemImage: "slider.horizontal.3")
@@ -711,6 +755,17 @@ struct MoreView: View {
                         NavigationLink { LossControlView() } label: {
                             Label("Контроль потерь", systemImage: "exclamationmark.shield")
                         }
+                    }
+                    // Круг В (п. 11): журнал чеков кассы, удалённое из чеков, разборы отклонений
+                    // (право «Безопасность», как в кабинете).
+                    NavigationLink { CheckJournalView(mode: .journal) } label: {
+                        Label("Журнал чеков", systemImage: "doc.text.magnifyingglass")
+                    }
+                    NavigationLink { CheckJournalView(mode: .voids) } label: {
+                        Label("Удалённые из чеков", systemImage: "trash.slash")
+                    }
+                    NavigationLink { TheftCasesView() } label: {
+                        Label("Разборы отклонений", systemImage: "checklist")
                     }
                 }
             }

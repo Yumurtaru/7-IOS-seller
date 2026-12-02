@@ -39,6 +39,9 @@ final class BarcodeScannerViewController: UIViewController, DataScannerViewContr
     var onResult: ((BarcodeScanResult) -> Void)?
     /// Подсказка для экрана: код отвергнут (неверная контрольная цифра, не GS1) или камера не запустилась.
     var onNotice: ((String) -> Void)?
+    /// «Честный ЗНАК»: читаем только DataMatrix и отдаём ПОЛНЫЙ код маркировки
+    /// (MarkingLogic.scanCode), а не вынутый из него штрихкод. Задаётся до показа экрана.
+    var markingMode = false
     private var lastRejectNotice: TimeInterval = 0
 
     private var confirmer = BarcodeLogic.Confirmer()
@@ -110,8 +113,8 @@ final class BarcodeScannerViewController: UIViewController, DataScannerViewContr
 
     // ── VisionKit ────────────────────────────────────────────────────────────
     private func startDataScanner() -> Bool {
-        let symbologies: [VNBarcodeSymbology] = [.ean13, .ean8, .upce, .code128, .code39,
-                                                 .code93, .itf14, .i2of5, .dataMatrix]
+        let symbologies: [VNBarcodeSymbology] = markingMode ? [.dataMatrix]
+            : [.ean13, .ean8, .upce, .code128, .code39, .code93, .itf14, .i2of5, .dataMatrix]
         let vc = DataScannerViewController(
             recognizedDataTypes: [.barcode(symbologies: symbologies)],
             qualityLevel: .balanced,
@@ -205,8 +208,8 @@ final class BarcodeScannerViewController: UIViewController, DataScannerViewContr
         newSession.addOutput(output)
         output.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
         // Типы задаём ПОСЛЕ addOutput: до этого availableMetadataObjectTypes пуст.
-        let wanted: [AVMetadataObject.ObjectType] = [.ean13, .ean8, .upce, .code128, .code39,
-                                                     .code93, .itf14, .interleaved2of5, .dataMatrix]
+        let wanted: [AVMetadataObject.ObjectType] = markingMode ? [.dataMatrix]
+            : [.ean13, .ean8, .upce, .code128, .code39, .code93, .itf14, .interleaved2of5, .dataMatrix]
         let available = output.availableMetadataObjectTypes
         output.metadataObjectTypes = wanted.filter { available.contains($0) }
 
@@ -243,6 +246,20 @@ final class BarcodeScannerViewController: UIViewController, DataScannerViewContr
     // ── Общее ────────────────────────────────────────────────────────────────
     private func feed(raw: String, kind: BarcodeKind) {
         if finished { return }
+        if markingMode {
+            // Код маркировки — целиком, с разделителями GS внутри: их и криптохвост разбирает сервер.
+            guard kind == .dataMatrix, let code = MarkingLogic.scanCode(raw) else {
+                let now = ProcessInfo.processInfo.systemUptime
+                if now - lastRejectNotice > 3 {
+                    lastRejectNotice = now
+                    onNotice?("Это не код маркировки. Наведите камеру на квадратный код DataMatrix.")
+                }
+                return
+            }
+            finished = true
+            onResult?(BarcodeScanResult(value: code, fromMarking: true))
+            return
+        }
         guard let result = BarcodeLogic.normalize(raw, kind: kind) else {
             // Раньше отвергнутый код молча игнорировался: человек не понимал, почему сканер «молчит».
             // Не чаще раза в 3 с, чтобы подсказка не мигала на каждом кадре.
@@ -263,9 +280,11 @@ final class BarcodeScannerViewController: UIViewController, DataScannerViewContr
 struct BarcodeScannerRepresentable: UIViewControllerRepresentable {
     let onResult: (BarcodeScanResult) -> Void
     var onNotice: ((String) -> Void)? = nil
+    var markingMode: Bool = false
 
     func makeUIViewController(context: Context) -> BarcodeScannerViewController {
         let vc = BarcodeScannerViewController()
+        vc.markingMode = markingMode
         vc.onResult = onResult
         vc.onNotice = onNotice
         return vc
@@ -317,6 +336,8 @@ final class BarcodeScannerModel: ObservableObject {
 /// Полноэкранный сканер. Успех: короткая вибрация, экран закрывается, код уходит в onScan.
 struct BarcodeScannerScreen: View {
     let onScan: (BarcodeScanResult) -> Void
+    /// «Честный ЗНАК»: только DataMatrix, в onScan — полный код маркировки.
+    var markingMode: Bool = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = BarcodeScannerModel()
@@ -328,7 +349,7 @@ struct BarcodeScannerScreen: View {
             content
             VStack {
                 HStack {
-                    Text("Сканировать штрихкод")
+                    Text(markingMode ? "Сканировать код маркировки" : "Сканировать штрихкод")
                         .font(.headline)
                         .foregroundColor(.white)
                         .accessibilityAddTraits(.isHeader)
@@ -372,7 +393,7 @@ struct BarcodeScannerScreen: View {
         case .checking:
             ProgressView().progressViewStyle(CircularProgressViewStyle(tint: .white))
         case .ready:
-            BarcodeScannerRepresentable(onResult: handle, onNotice: showNotice)
+            BarcodeScannerRepresentable(onResult: handle, onNotice: showNotice, markingMode: markingMode)
                 .ignoresSafeArea()
             viewfinder
         case .denied:
@@ -400,8 +421,8 @@ struct BarcodeScannerScreen: View {
         VStack(spacing: 16) {
             RoundedRectangle(cornerRadius: 16)
                 .stroke(Color.white, lineWidth: 3)
-                .frame(width: 280, height: 180)
-            Text(notice ?? "Наведите камеру на штрихкод")
+                .frame(width: markingMode ? 220 : 280, height: markingMode ? 220 : 180)
+            Text(notice ?? (markingMode ? "Наведите камеру на DataMatrix — квадратный код маркировки" : "Наведите камеру на штрихкод"))
                 .multilineTextAlignment(.center)
                 .font(.subheadline.weight(.semibold))
                 .foregroundColor(.white)
