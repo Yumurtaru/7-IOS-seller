@@ -91,6 +91,21 @@ struct TableReservation: Decodable, Identifiable {
     }
 }
 
+/// POST /api/seller/reservations → {id, deposit_url: string|null}. Всё терпимо: старый сервер шлёт только id.
+struct ReservationCreatedAck: Decodable {
+    var id: Int?
+    var depositUrl: String?
+
+    private enum CodingKeys: String, CodingKey { case id; case depositUrl = "deposit_url" }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = ((try? c.decodeIfPresent(LenientInt.self, forKey: .id)) ?? nil)?.wrappedValue
+        let raw = ((try? c.decodeIfPresent(LenientString.self, forKey: .depositUrl)) ?? nil)?.wrappedValue
+        depositUrl = (raw ?? "").isEmpty ? nil : raw
+    }
+}
+
 /// GET /api/seller/service-charge/deposit (раздел «Настройки»): нужен только срок
 /// refund_hours — до скольких часов до брони отмена возвращает депозит гостю.
 /// Нет права «Настройки» (403) — срока не знаем, окно отмены пишет правило словами.

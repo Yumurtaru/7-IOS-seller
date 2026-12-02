@@ -44,7 +44,7 @@ extension API {
                        salaryFrom: Decimal?, salaryTo: Decimal?,
                        employment: VacancyEmployment, experience: VacancyExperience,
                        address: String, status: VacancyStatus) async throws -> Int {
-        let ack = try await post("api/seller/vacancies",
+        let ack = try await postKeyed("api/seller/vacancies",
                                  body: vacancyBody(title: title, category: category,
                                                    description: description, requirements: requirements,
                                                    conditions: conditions, schedule: schedule,

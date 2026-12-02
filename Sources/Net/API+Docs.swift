@@ -132,7 +132,7 @@ extension API {
 
     func createIngredient(name: String, unit: String, minQty: Decimal,
                           pricePerUnit: Decimal, category: String?) async throws -> IdAck {
-        try await post("api/seller/ingredients", body: [
+        try await postKeyed("api/seller/ingredients", body: [
             "name": name, "unit": unit,
             "min_qty": "\(minQty)", "price_per_unit": "\(pricePerUnit)",
             "category": category,

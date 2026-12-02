@@ -283,7 +283,10 @@ final class ProductsViewModel: ObservableObject {
         defer { togglingIds.remove(product.productId) }
         actionError = nil
         do {
-            let ack = try await API.shared.toggleAvailability(productId: product.productId)
+            // П-94.18: ставим значение, а не «переключаем» — повтор после обрыва не вернёт прежнее.
+            // Позиция в стопе (stopped) по «В наличии» возвращается в продажу; значение неизвестно (nil) — поле не шлём.
+            let target: Bool? = product.isAvailable.map { avail in !(avail && product.stopped != true) }
+            let ack = try await API.shared.toggleAvailability(productId: product.productId, isAvailable: target)
             if let idx = items.firstIndex(where: { $0.productId == product.productId }) {
                 items[idx].isAvailable = ack.isAvailable
                 if ack.isAvailable == true { items[idx].stopped = false; items[idx].stopUntil = nil }
@@ -324,7 +327,7 @@ final class ProductsViewModel: ObservableObject {
 
     private var bulkBusy = false
 
-    func bulk(action: String, value: String?) async {
+    func bulk(action: String, value: String?, history: String? = nil) async {
         // Двойной выбор действия слал два массовых запроса (второй «удалить» — с ошибкой).
         guard !selected.isEmpty, !bulkBusy else { return }
         bulkBusy = true
@@ -332,7 +335,7 @@ final class ProductsViewModel: ObservableObject {
         actionError = nil
         do {
             let total = selected.count
-            let ack = try await API.shared.bulkProducts(ids: Array(selected), action: action, value: value)
+            let ack = try await API.shared.bulkProducts(ids: Array(selected), action: action, value: value, history: history)
             selecting = false
             selected = []
             await reload()
@@ -487,9 +490,13 @@ struct ProductsView: View {
                 vm.selected = []
                 Task { await vm.reload() }
             })
-            .confirmationDialog("Удалить выбранные товары (\(vm.selected.count)) безвозвратно?",
+            .confirmationDialog("Удалить выбранные товары (\(vm.selected.count))?",
                                 isPresented: $confirmBulkDelete, titleVisibility: .visible) {
-                Button("Удалить", role: .destructive) { Task { await vm.bulk(action: "delete", value: nil) } }
+                Button("Оставить историю на 90 дней") { Task { await vm.bulk(action: "delete", value: nil, history: "keep") } }
+                Button("Удалить насовсем", role: .destructive) { Task { await vm.bulk(action: "delete", value: nil, history: "purge") } }
+                Button("Отмена", role: .cancel) {}
+            } message: {
+                Text("«Удалить насовсем»: продажи и движения этих товаров пропадут из отчётов.")
             }
             .sheet(isPresented: $showCreate, onDismiss: {
                 createBarcode = nil

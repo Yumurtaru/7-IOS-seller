@@ -63,6 +63,15 @@ final class ProductEditViewModel: ObservableObject {
     /// только если продавец переключил: иначе «Сохранить» описания возвращало блюдо на стоп, который за это
     /// время сняли на станции или он истёк. nil — не знаем (сервер не прислал поле): шлём, как раньше.
     private var availLoaded: Bool?
+    /// П-94.18: updated_at карточки на момент загрузки/последнего сохранения — уходит как if_updated_at.
+    private var updatedAtLoaded: String?
+    /// Имя, цена, старая цена и статус на сервере при загрузке — чтобы отличить «продали штуку» от чужой правки.
+    private var coreLoaded: String?
+    private var conflictRetried = false
+
+    private static func core(_ p: ProductDetail) -> String {
+        "\(p.name ?? "")|\(p.price.map { "\($0)" } ?? "")|\(p.priceOld.map { "\($0)" } ?? "")|\(p.status ?? "")"
+    }
     /// Тип, единица, вес и КБЖУ, как сейчас на сервере (паритет с Android ProductExtras orig): при правке
     /// уходят только изменённые — иначе затирали то, что за это время поправили в кабинете. nil — шлём всё.
     private var extrasLoaded: [String: String]?
@@ -257,6 +266,9 @@ final class ProductEditViewModel: ObservableObject {
             status = moderationHidden ? "hidden" : (p.status ?? "active")
             isAvailable = p.isAvailable ?? true
             availLoaded = p.isAvailable
+            updatedAtLoaded = p.updatedAt
+            coreLoaded = Self.core(p)
+            conflictRetried = false
             extrasLoaded = extrasNow()
             isMarked = p.isMarked ?? false
             photos = p.photos ?? []
@@ -502,6 +514,8 @@ final class ProductEditViewModel: ObservableObject {
         // сервер не трогает). Создание — как раньше, всё.
         let extrasSent = extrasNow()
         if productId != nil {
+            // П-94.18: «если не менялся с загрузки» — иначе сервер ответит 409 product_changed.
+            if let u = updatedAtLoaded, !u.isEmpty { fields["if_updated_at"] = u }
             if let a = availLoaded, a == isAvailable { fields.removeValue(forKey: "is_available") }
             if let o = extrasLoaded {
                 for k in Self.extraKeys where sameExtra(k, extrasSent[k] ?? "", o[k] ?? "") {
@@ -516,6 +530,8 @@ final class ProductEditViewModel: ObservableObject {
             let body = fields.mapValues { v -> Any? in v ?? NSNull() }
             guard let id = productId else { return await create(body) }
             try await API.shared.saveProduct(id: id, fields: body)
+            // Новая метка версии: своя же правка меняет updated_at, следующее «Сохранить» не должно упереться в неё.
+            if updatedAtLoaded != nil, let fresh = try? await API.shared.product(id: id) { updatedAtLoaded = fresh.updatedAt }
             purchaseLoaded = purchasePrice
             receiptLoaded = receiptNow
             // Теперь на сервере то, что ушло (не ушло — то же, что было).
@@ -523,9 +539,30 @@ final class ProductEditViewModel: ObservableObject {
             extrasLoaded = extrasSent
             return true
         } catch {
+            if Self.isProductChanged(error) {
+                // П-94.18: товар успели изменить. Форму НЕ затираем: берём только новую метку и остаток.
+                if let id = productId, let fresh = try? await API.shared.product(id: id) {
+                    let onlyStock = coreLoaded != nil && Self.core(fresh) == coreLoaded
+                    updatedAtLoaded = fresh.updatedAt
+                    stockQty = fresh.stockQty
+                    // Изменились только остаток/метка (продажа) — один раз повторяем с новой меткой.
+                    if onlyStock && !conflictRetried {
+                        conflictRetried = true
+                        return await save()
+                    }
+                }
+                self.error = "Товар изменился — обновлено. Проверьте данные и сохраните ещё раз"
+                return false
+            }
             showSaveError(error, raw: error.localizedDescription)
             return false
         }
+    }
+
+    /// 409 с errors.code = product_changed (код лежит в extras подробной ошибки).
+    private static func isProductChanged(_ error: Error) -> Bool {
+        guard let d = error as? APIDetailedError else { return false }
+        return d.code == "product_changed" || d.extras["code"] == "product_changed"
     }
 
     /// Создание нового товара с ключом повтора окна. true — создан: карточка
@@ -583,10 +620,11 @@ final class ProductEditViewModel: ObservableObject {
         }
     }
 
-    func deleteProduct() async -> Bool {
+    /// history: "keep" — история 90 дней (по умолчанию), "purge" — насовсем (П-92).
+    func deleteProduct(history: String = "keep") async -> Bool {
         guard let id = productId else { return false }
         do {
-            try await API.shared.deleteProduct(id: id)
+            try await API.shared.deleteProduct(id: id, history: history)
             return true
         } catch {
             self.error = error.localizedDescription
@@ -1102,10 +1140,16 @@ struct ProductEditView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Brand.bg.ignoresSafeArea())
-        .confirmationDialog("Удалить товар безвозвратно?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
-            Button("Удалить", role: .destructive) {
-                Task { if await vm.deleteProduct() { onDeleted?(); dismiss() } }
+        .confirmationDialog("Удалить товар?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+            Button("Оставить историю на 90 дней") {
+                Task { if await vm.deleteProduct(history: "keep") { onDeleted?(); dismiss() } }
             }
+            Button("Удалить насовсем", role: .destructive) {
+                Task { if await vm.deleteProduct(history: "purge") { onDeleted?(); dismiss() } }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("«Удалить насовсем»: продажи и движения этого товара пропадут из отчётов.")
         }
         .sheet(isPresented: $showStockSet) {
             if let pid = vm.productId {

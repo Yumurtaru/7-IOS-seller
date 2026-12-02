@@ -701,6 +701,8 @@ private struct ReservationCreateSheet: View {
     /// Повтор только после явного подтверждения, иначе за один звонок две брони.
     @State private var outcomeUnknown = false
     @State private var confirmResave = false
+    /// П-95.12: бронь создана и сервер сразу вернул ссылку на депозит — предлагаем скопировать.
+    @State private var createdDepositUrl: String?
 
     private static let durations: [(Int, String)] = [
         (60, "1 ч"), (90, "1,5 ч"), (120, "2 ч"), (180, "3 ч"), (240, "4 ч"),
@@ -789,6 +791,19 @@ private struct ReservationCreateSheet: View {
                 }
             }
             .task { await loadTables() }
+            .alert("Бронь создана", isPresented: depositAlertShown, presenting: createdDepositUrl) { url in
+                Button("Скопировать ссылку на депозит") {
+                    UIPasteboard.general.string = url
+                    createdDepositUrl = nil
+                    dismiss()
+                }
+                Button("Готово", role: .cancel) {
+                    createdDepositUrl = nil
+                    dismiss()
+                }
+            } message: { _ in
+                Text("Для брони нужен депозит. Отправьте гостю ссылку на оплату.")
+            }
             .confirmationDialog("Бронь могла сохраниться", isPresented: $confirmResave, titleVisibility: .visible) {
                 Button("Всё равно сохранить") { save() }
                 Button("Не сохранять", role: .cancel) {}
@@ -796,6 +811,11 @@ private struct ReservationCreateSheet: View {
                 Text("Проверьте список броней: если она там есть, повторное сохранение создаст вторую бронь.")
             }
         }
+    }
+
+    private var depositAlertShown: Binding<Bool> {
+        Binding(get: { createdDepositUrl != nil },
+                set: { shown in if !shown && createdDepositUrl != nil { createdDepositUrl = nil } })
     }
 
     private func tableTitle(_ t: RestaurantTable) -> String {
@@ -830,11 +850,15 @@ private struct ReservationCreateSheet: View {
         Task { @MainActor in
             defer { sending = false }
             do {
-                _ = try await API.shared.createReservation(
+                let ack = try await API.shared.createReservation(
                     date: dateStr, time: timeStr, guests: g, durationMin: dur,
                     tableId: tid, name: n, phone: ph, comment: cm)
                 onCreated(chosenDay)
-                dismiss()
+                if let url = ack.depositUrl {
+                    createdDepositUrl = url
+                } else {
+                    dismiss()
+                }
             } catch is CancellationError {
                 return
             } catch {

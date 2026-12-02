@@ -520,9 +520,15 @@ struct OrderDetail: Decodable {
     /// Круг Б (А5452): кешбэк покупателю — начислен / будет / не начислен и почему, можно ли начислить.
     /// null — заказ без клиента; старый сервер не шлёт — nil, блока нет.
     var cashback: OrderCashbackBlock?
+    /// П-92.8: покупатель попросил «Не звонить» (ключ всегда есть на новом сервере; старый — nil).
+    @LenientBool var noCall: Bool?
+    /// П-94.19: «будет готов» — ISO со смещением города или nil (ключ всегда; старый сервер — nil).
+    @LenientString var readyAt: String?
 
     enum CodingKeys: String, CodingKey {
         case cashback
+        case noCall = "no_call"
+        case readyAt = "ready_at"
         case reserveUntil = "reserve_until"
         case reserveCode = "reserve_code"
         case reserveUntilHm = "reserve_until_hm"
@@ -939,6 +945,8 @@ struct ProductDetail: Decodable {
     /// Маркированный товар (Честный ЗНАК). Касса по этому признаку требует скан
     /// DataMatrix перед добавлением в чек и передаёт код в ОФД.
     @LenientBool var isMarked: Bool?
+    /// П-94.18: метка версии товара (updated_at) для if_updated_at при сохранении. Старый сервер — nil.
+    @LenientString var updatedAt: String?
     // Сервер шлёт 0/1 (справка: целое), в части ответов — логическое: @LenientBool понимает оба.
     @LenientBool var qtyFractional: Bool?
     @LenientDecimal var qtyStep: Decimal?
@@ -978,6 +986,7 @@ struct ProductDetail: Decodable {
         case priceOld = "price_old"
         case isAvailable = "is_available"
         case isMarked = "is_marked"
+        case updatedAt = "updated_at"
         case qtyFractional = "qty_fractional"
         case qtyStep = "qty_step"
         case qtyPresets = "qty_presets"

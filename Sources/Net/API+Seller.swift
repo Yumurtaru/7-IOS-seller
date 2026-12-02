@@ -99,8 +99,12 @@ extension API {
         try await post("api/seller/orders/\(id)/serve-course", body: ["course": course], as: BoolAck.self)
     }
 
-    func setOrderStatus(id: Int, status: String) async throws -> StatusAck {
-        try await post("api/seller/orders/\(id)/status", body: ["status": status], as: StatusAck.self)
+    /// П-94.19: prepMinutes (1…240) — «будет готов через N мин» при «Принять»/«Готовится»;
+    /// nil — ключ не уходит, как раньше.
+    func setOrderStatus(id: Int, status: String, prepMinutes: Int? = nil) async throws -> StatusAck {
+        var body: [String: Any?] = ["status": status]
+        if let m = prepMinutes, (1...240).contains(m) { body["prep_minutes"] = m }
+        return try await post("api/seller/orders/\(id)/status", body: body, as: StatusAck.self)
     }
 
     /// cashRefused (сайт А919, К-35 п.2): курьер денег не брал (отказ у двери / не довёз) -
@@ -170,13 +174,22 @@ extension API {
         }
     }
 
-    func deleteProduct(id: Int) async throws {
-        _ = try await delete("api/seller/products/\(id)", as: BoolAck.self)
+    /// П-92: history — "keep" (история продаж и движений хранится 90 дней, по умолчанию на сервере)
+    /// или "purge" (удалить насовсем). nil — параметр не уходит, как раньше.
+    func deleteProduct(id: Int, history: String? = nil) async throws {
+        if let h = history, !h.isEmpty {
+            _ = try await delete("api/seller/products/\(id)", query: ["history": h], as: BoolAck.self)
+        } else {
+            _ = try await delete("api/seller/products/\(id)", as: BoolAck.self)
+        }
     }
 
-    /// Сервер сам инвертирует is_available и возвращает новое значение.
-    func toggleAvailability(productId: Int) async throws -> AvailabilityAck {
-        try await post("api/seller/products/\(productId)/availability", body: [:], as: AvailabilityAck.self)
+    /// П-94.18: isAvailable — поставить ЗНАЧЕНИЕ (повтор после обрыва безопасен); nil — сервер переключает сам
+    /// (старое поведение; старый сервер поле игнорирует и всё равно переключает — ответ несёт итог).
+    func toggleAvailability(productId: Int, isAvailable: Bool? = nil) async throws -> AvailabilityAck {
+        var body: [String: Any?] = [:]
+        if let v = isAvailable { body["is_available"] = v ? 1 : 0 }
+        return try await post("api/seller/products/\(productId)/availability", body: body, as: AvailabilityAck.self)
     }
 
     func setPrice(productId: Int, price: Decimal, priceOld: Decimal?) async throws -> PriceAck {
@@ -187,10 +200,11 @@ extension API {
 
     /// action: status(value active|hidden) | category(value id) | delete
     /// | avail(value 0|1, АY: сайт А616; «1» снимает и стоп)
-    func bulkProducts(ids: [Int], action: String, value: String?) async throws -> AffectedAck {
-        try await post("api/seller/products/bulk",
-                       body: ["ids": ids, "action": action, "value": value],
-                       as: AffectedAck.self)
+    /// history ("keep"|"purge") — только для action delete (П-92); nil — ключ не уходит.
+    func bulkProducts(ids: [Int], action: String, value: String?, history: String? = nil) async throws -> AffectedAck {
+        var body: [String: Any?] = ["ids": ids, "action": action, "value": value]
+        if action == "delete", let h = history, !h.isEmpty { body["history"] = h }
+        return try await post("api/seller/products/bulk", body: body, as: AffectedAck.self)
     }
 
     func uploadProductPhoto(productId: Int, jpeg: Data) async throws -> PhotoUploadResult {
@@ -653,7 +667,7 @@ extension API {
     func createStaffRole(name: String, preset: String?, permissions: [String: Bool]?, color: String?) async throws -> IdAck {
         var body: [String: Any?] = ["name": name, "preset": preset, "color": color]
         if let p = permissions { body["permissions"] = p }
-        return try await post("api/seller/staff/roles", body: body, as: IdAck.self)
+        return try await postKeyed("api/seller/staff/roles", body: body, as: IdAck.self)
     }
 
     /// Все поля опциональны — отправляются только заданные (nil игнорирует сервер).

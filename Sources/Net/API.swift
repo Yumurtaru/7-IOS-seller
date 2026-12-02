@@ -646,6 +646,11 @@ final class API {
         try await send(makeRequest("DELETE", path), as: type)
     }
 
+    /// DELETE с параметрами запроса (П-92: history=keep|purge у товара).
+    func delete<T: Decodable>(_ path: String, query: [String: String], as type: T.Type) async throws -> T {
+        try await send(makeRequest("DELETE", path, query: query), as: type)
+    }
+
     /// А60/П-23.6: POST с ожиданием ответа до 90 с (импорт run). Без повторов —
     /// после обрыва экран сам спрашивает статус импорта.
     func postLong<T: Decodable>(_ path: String, body: [String: Any?] = [:], as type: T.Type) async throws -> T {

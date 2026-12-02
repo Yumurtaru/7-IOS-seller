@@ -122,7 +122,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // открытые карточка и лента перечитываются сразу, счётчик новых — тоже.
         // Раньше карточка «Готовится» висела с кнопкой «Готов» до ручного обновления.
         let changedType = info["type"] as? String
-        if changedType == "order_cancelled" || changedType == "order_returned" || changedType == "pos_cancel" {
+        if changedType == "order_cancelled" || changedType == "order_returned" || changedType == "pos_cancel"
+            || changedType == "order_substitution_answer" {
             var payload: [AnyHashable: Any] = [:]
             for k in ["order_id", "shop_id", "type"] { if let v = info[k] { payload[k] = v } }
             Task { @MainActor in

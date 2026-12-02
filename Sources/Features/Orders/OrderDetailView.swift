@@ -61,7 +61,7 @@ final class OrderDetailViewModel: ObservableObject {
         state = .loaded
     }
 
-    func setStatus(_ status: String) async -> Bool {
+    func setStatus(_ status: String, prepMinutes: Int? = nil) async -> Bool {
         // Двойной тап по кнопке статуса уходил двумя запросами: второй получал
         // «Недопустимый переход» и показывал ошибку при успешной смене.
         guard !isActing else { return false }
@@ -70,7 +70,7 @@ final class OrderDetailViewModel: ObservableObject {
         actionError = nil
         defer { isActing = false; actingKey = nil }
         do {
-            _ = try await API.shared.setOrderStatus(id: orderId, status: status)
+            _ = try await API.shared.setOrderStatus(id: orderId, status: status, prepMinutes: prepMinutes)
             await load()
             // Принятый заказ уходит из «новых» сразу, а не через 30 с опроса:
             // иначе следующий заказ в эти 30 с не менял счётчик (было 1 — стало 1)
@@ -214,6 +214,8 @@ struct OrderDetailView: View {
     }
     @State private var showCancelDialog = false
     @State private var showEditSheet = false
+    /// П-94.19: статус («accepted»/«preparing»), по которому открыт выбор «Будет готов через…».
+    @State private var prepPickStatus: String?
     @State private var cancelReason = ""
     @State private var showChat: Bool
     /// Печать недоступна (нет AirPrint) — текст для алерта.
@@ -479,6 +481,12 @@ struct OrderDetailView: View {
                 if let pre = o.preorderAt, !pre.isEmpty {
                     preorderBanner(pre)
                 }
+                // П-94.19: срок готовности, который назвал продавец («Будет готов к ЧЧ:ММ») — пока заказ в работе.
+                if let hm = readyHm(o.readyAt), ["new", "accepted", "preparing"].contains(o.status ?? "") {
+                    Label("Будет готов к \(hm)", systemImage: "clock")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(Brand.green)
+                }
                 // «Найти в городе»: бронь — до какого времени держать и код, который назовёт клиент.
                 if let rsv = o.reserveLabel {
                     Label(rsv, systemImage: "lock.fill")
@@ -627,18 +635,7 @@ struct OrderDetailView: View {
                         .disabled(vm.isActing)
                     }
                     ForEach(next, id: \.self) { status in
-                        Button {
-                            Task { if await vm.setStatus(status) { onChanged?() } }
-                        } label: {
-                            busyLabel(OrderStatuses.actionLabel(status), key: status)
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 13)
-                        }
-                        .background(status == "done" ? Brand.green : Brand.accent)
-                        .foregroundColor(Brand.onFill)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .disabled(vm.isActing)
+                        statusButton(status)
                     }
                     // Правка состава: не оказалось товара — уменьшаем количество,
                     // сервер пересчитывает сумму, клиент видит, что изменилось.
@@ -674,6 +671,52 @@ struct OrderDetailView: View {
                 }
             }
         }
+    }
+
+    /// Кнопка смены статуса. «Принять»/«Готовится» (не бронь жилья) сначала спрашивают срок
+    /// «Будет готов через N мин» (П-94.19); «Без срока» — прежний запрос без prep_minutes.
+    private func statusButton(_ status: String) -> some View {
+        let asksPrep = status == "accepted" && vm.order?.lodging == nil
+        return Button {
+            if asksPrep { prepPickStatus = status } else { runStatus(status, prep: nil) }
+        } label: {
+            busyLabel(OrderStatuses.actionLabel(status), key: status)
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 13)
+        }
+        .background(status == "done" ? Brand.green : Brand.accent)
+        .foregroundColor(Brand.onFill)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .disabled(vm.isActing)
+        .confirmationDialog("Будет готов через", isPresented: prepDialogShown(status), titleVisibility: .visible) {
+            ForEach([10, 15, 20, 30, 45, 60], id: \.self) { m in
+                Button("\(m) мин") { runStatus(status, prep: m) }
+            }
+            Button("Без срока") { runStatus(status, prep: nil) }
+            Button("Отмена", role: .cancel) {}
+        }
+    }
+
+    private func prepDialogShown(_ status: String) -> Binding<Bool> {
+        Binding(get: { prepPickStatus == status },
+                set: { shown in if !shown && prepPickStatus == status { prepPickStatus = nil } })
+    }
+
+    private func runStatus(_ status: String, prep: Int?) {
+        prepPickStatus = nil
+        Task { if await vm.setStatus(status, prepMinutes: prep) { onChanged?() } }
+    }
+
+    /// «ЧЧ:ММ» из ISO со смещением города («2026-12-02T19:00:00+03:00») — без разбора даты: время по часам заведения.
+    private func readyHm(_ iso: String?) -> String? {
+        guard let s = iso, s.count >= 16 else { return nil }
+        let chars = Array(s)
+        guard chars[10] == "T" || chars[10] == " " else { return nil }
+        let hm = String(chars[11..<16])
+        let parts = hm.split(separator: ":")
+        guard parts.count == 2, parts.allSatisfy({ part in part.count == 2 && part.allSatisfy({ ch in ch.isNumber }) }) else { return nil }
+        return hm
     }
 
     // ── Позиции ──────────────────────────────────────────────────────────────
@@ -817,13 +860,19 @@ struct OrderDetailView: View {
     // ── Клиент ───────────────────────────────────────────────────────────────
     private func clientCard(_ o: OrderDetail) -> some View {
         Group {
-            if o.client != nil || o.clientPhone != nil || o.leaveAtDoor == true
+            if o.client != nil || o.clientPhone != nil || o.leaveAtDoor == true || o.noCall == true
                 || !(o.recipientName ?? "").isEmpty || !(o.recipientPhone ?? "").isEmpty {
                 SectionCard(title: "Клиент") {
                     if o.leaveAtDoor == true {
                         Label("Оставить у двери", systemImage: "door.left.hand.closed")
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(Brand.green)
+                    }
+                    if o.noCall == true {
+                        Label("Не звонить", systemImage: "phone.down.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(Brand.red)
+                            .accessibilityLabel("Покупатель просит не звонить")
                     }
                     if let rn = o.recipientName, !rn.isEmpty {
                         InfoRow(label: "Получатель", value: rn)

@@ -104,6 +104,9 @@ final class PushManager: ObservableObject {
         // А516: pos_cancel — «Отмените заказ в кассе» (отменён в Yumurta, а во внешней кассе остался).
         case "pos_failed", "pos_rejected", "pos_dropped", "pos_cancel":
             return .newOrder
+        // П-94.3: покупатель ответил на замену товара (answer: accepted|rejected|expired) — заказ.
+        case "order_substitution_answer":
+            return .newOrder
         case "order_chat", "support_message": return .chat
         default: return .other
         }

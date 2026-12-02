@@ -210,7 +210,9 @@ final class DeepLinkRouter: ObservableObject {
         // и сбой передачи на кассу — тоже про конкретный заказ: открываем его.
         // Раньше такие push просто открывали приложение.
         // А516: pos_cancel «Отмените заказ в кассе» — карточка этого заказа.
-        case "new_order", "order_returned", "order_cancelled", "pos_failed", "pos_rejected", "pos_cancel":
+        // П-94.3: order_substitution_answer — ответ покупателя на замену, тоже открывает заказ.
+        case "new_order", "order_returned", "order_cancelled", "pos_failed", "pos_rejected", "pos_cancel",
+             "order_substitution_answer":
             openOrderId = orderId
             requestedTab = "orders"
         case "order_chat":

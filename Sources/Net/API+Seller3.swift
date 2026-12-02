@@ -31,7 +31,8 @@ extension API {
     }
 
     func createWarehouse(name: String, address: String?, isDefault: Bool) async throws -> IdAck {
-        try await post("api/seller/warehouses", body: [
+        // П-95.11: ключ повтора — «Создать» после обрыва не заводит второй склад.
+        try await postKeyed("api/seller/warehouses", body: [
             "name": name, "address": address, "is_default": isDefault ? 1 : 0,
         ], as: IdAck.self)
     }
@@ -223,7 +224,7 @@ extension API {
     /// Факт контракта: POST зоны берёт polygon (нет — []), PUT меняет только
     /// присланные ключи (dzZoneData(…, true)) — полигон при правке не шлём.
     func createZone(fields: [String: Any?]) async throws -> IdAck {
-        try await post("api/seller/zones", body: fields, as: IdAck.self)
+        try await postKeyed("api/seller/zones", body: fields, as: IdAck.self)
     }
 
     func updateZone(id: Int, fields: [String: Any?]) async throws {
