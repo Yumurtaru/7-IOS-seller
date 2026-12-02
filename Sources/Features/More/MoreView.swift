@@ -278,10 +278,10 @@ struct MoreView: View {
                     // Чек-лист и «Отправить на проверку» есть на Дашборде.
                     Text(session.shopStatus == "review"
                          ? "Клиенты её пока не видят. Администратор проверит и опубликует — придёт уведомление."
-                         : "Клиенты её пока не видят. Что заполнить и кнопка «Отправить на проверку» — на Дашборде.")
+                         : "Клиенты её пока не видят. Что заполнить и кнопка «Отправить на проверку» — на Сводке.")
                         .font(.caption).foregroundColor(Brand.muted)
                     if session.shopStatus == "draft" {
-                        Button("Открыть Дашборд") { router.requestedTab = "dashboard" }
+                        Button("Открыть Сводку") { router.requestedTab = "dashboard" }
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(Brand.accent)
                             .buttonStyle(.borderless)

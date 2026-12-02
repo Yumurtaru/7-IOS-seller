@@ -126,7 +126,7 @@ final class CheckJournalModel: ObservableObject {
         }
         if data == nil { state = .loading }
         loading = true
-        let r = await CJFetch.run(permission: "Безопасность") { try await self.fetch(q) }
+        let r = await CJFetch.run(permission: "Безопасность и журнал") { try await self.fetch(q) }
         guard my == gen else { return }
         loading = false
         switch r {
@@ -164,7 +164,7 @@ final class CheckJournalModel: ObservableObject {
         } catch is CancellationError {
             // ушли с экрана — ничего
         } catch let e as APIDetailedError {
-            if my == gen { notice = CJFetch.text(e, permission: "Безопасность") }
+            if my == gen { notice = CJFetch.text(e, permission: "Безопасность и журнал") }
         } catch {
             if my == gen { notice = API.userText(error) }
         }

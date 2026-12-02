@@ -143,8 +143,9 @@ struct LoyaltyView: View {
             } header: {
                 Text("Кешбэк баллами")
             } footer: {
-                Text("Баллы начисляются автоматически при выполнении заказа (1 балл = 1 ₽)."
-                     + (canEdit ? "" : "\nПроцент кешбэка и условия программы меняет владелец или сотрудник с правом «Начислять бонусы»."))
+                Text(canEdit
+                     ? "Баллы начисляются автоматически при выполнении заказа (1 балл = 1 ₽)."
+                     : "Баллы начисляются автоматически при выполнении заказа (1 балл = 1 ₽).\nПроцент кешбэка и условия программы меняет владелец или сотрудник с правом «Начислять и списывать бонусы».")
             }
             .disabled(!canEdit)
 
@@ -189,7 +190,7 @@ struct LoyaltyView: View {
             || (p.systemRestrictedCount ?? 0) > 0 {
             Section {
                 if let mode = p.mode {
-                    Text(mode == "discount" ? "Режим: скидка \(p.cashbackPercent ?? 0) %" : "Режим: кэшбэк баллами")
+                    Text(mode == "discount" ? "Режим: скидка \(p.cashbackPercent ?? 0) %" : "Режим: кешбэк баллами")
                         .font(.subheadline.weight(.semibold))
                     Picker("Режим", selection: Binding(
                         get: { mode == "discount" ? "discount" : "cashback" },
@@ -198,7 +199,7 @@ struct LoyaltyView: View {
                             Task { await vm.patch(["mode": new]) }
                         }
                     )) {
-                        Text("Кэшбэк").tag("cashback")
+                        Text("Кешбэк").tag("cashback")
                         Text("Скидка").tag("discount")
                     }
                     .pickerStyle(.segmented)

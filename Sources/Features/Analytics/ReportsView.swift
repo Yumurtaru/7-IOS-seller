@@ -92,8 +92,12 @@ struct ReportsView: View {
                         .font(.subheadline).foregroundColor(Brand.muted)
                 } else {
                     InfoRow(label: "Комиссия", value: Money.rub(c.comm))
-                    InfoRow(label: "Сервисный сбор", value: Money.rub(c.fee))
-                    InfoRow(label: "Заказов со списанием", value: "\(c.cnt ?? 0)")
+                    InfoRow(label: "Сбор площадки", value: Money.rub(c.fee))
+                    if let back = c.refunded, back > 0 {
+                        InfoRow(label: "Возвращено комиссии по возвратам", value: "−" + Money.rub(back))
+                    }
+                    InfoRow(label: "К списанию", value: Money.rub(c.toCharge))
+                    InfoRow(label: "Заказов с комиссией", value: "\(c.cnt ?? 0)")
                 }
             }
         }

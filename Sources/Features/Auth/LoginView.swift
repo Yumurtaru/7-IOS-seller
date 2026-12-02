@@ -129,7 +129,7 @@ struct LoginView: View {
                     .pickerStyle(.segmented)
 
                     // А107: «+7 8928…» (лишняя 8 после +7) — цифра убирается при вводе (PhoneInput.fix).
-                    TextField("Email или телефон", text: $vm.login.phoneInput)
+                    TextField("Почта или телефон", text: $vm.login.phoneInput)
                         .textContentType(.username)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)

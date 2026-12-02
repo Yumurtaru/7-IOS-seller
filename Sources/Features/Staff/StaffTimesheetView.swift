@@ -41,7 +41,7 @@ final class StaffTimesheetModel: ObservableObject {
         let tag = r.from + "|" + r.to
         if data == nil { state = .loading }
         loading = true
-        let res = await CJFetch.run(permission: "Сотрудники") { try await API.shared.staffTimesheet(from: r.from, to: r.to) }
+        let res = await CJFetch.run(permission: "Сотрудники и роли") { try await API.shared.staffTimesheet(from: r.from, to: r.to) }
         guard my == gen else { return }
         loading = false
         switch res {

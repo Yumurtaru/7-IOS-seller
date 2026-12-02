@@ -588,7 +588,7 @@ private struct CategoryEditSheet: View {
             Text("Оптовая скидка для товаров категории")
         } footer: {
             if !canPrice {
-                Text(verbatim: "Менять оптовую скидку может сотрудник с правом «Цены».")
+                Text(verbatim: "Менять оптовую скидку может сотрудник с правом «Менять цены».")
             } else if wsChanged, let e = wsError {
                 Text(verbatim: e).foregroundColor(.red)
             } else {

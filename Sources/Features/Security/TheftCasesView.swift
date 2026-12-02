@@ -59,7 +59,7 @@ final class TheftCasesModel: ObservableObject {
         if !filter.isEmpty { q["status"] = filter }
         if data == nil { state = .loading }
         loading = true
-        let r = await CJFetch.run(permission: "Безопасность") { try await API.shared.theftCases(q) }
+        let r = await CJFetch.run(permission: "Безопасность и журнал") { try await API.shared.theftCases(q) }
         guard my == gen else { return }
         loading = false
         switch r {
@@ -430,7 +430,7 @@ struct TheftCaseSheet: View {
     private func load(fill: Bool) async {
         guard !key.isEmpty else { return }
         loadState = .loading
-        let r = await CJFetch.run(permission: "Безопасность") { try await API.shared.theftCase(key: key) }
+        let r = await CJFetch.run(permission: "Безопасность и журнал") { try await API.shared.theftCase(key: key) }
         switch r {
         case .ok(let d):
             detail = d
@@ -501,7 +501,7 @@ struct TheftCaseSheet: View {
             onSaved("Разбор сохранён")
             dismiss()
         } catch let e as APIDetailedError {
-            self.error = CJFetch.text(e, permission: "Безопасность")
+            self.error = CJFetch.text(e, permission: "Безопасность и журнал")
         } catch is CancellationError {
             self.error = "Связь прервалась — разбор мог сохраниться. Проверьте статус после обновления."
         } catch let e as APIError {

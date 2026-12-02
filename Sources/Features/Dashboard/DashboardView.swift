@@ -185,7 +185,7 @@ struct DashboardView: View {
                 .padding(.bottom, 24)
             }
             .background(Brand.bg.ignoresSafeArea())
-            .navigationTitle("Дашборд")
+            .navigationTitle("Сводка")
             .navigationDestination(isPresented: $showAssistant) { AssistantView() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -431,8 +431,15 @@ struct DashboardView: View {
     // ── График 14 дней ───────────────────────────────────────────────────────
     private func chartCard(_ d: DashboardData) -> some View {
         SectionCard(title: "Выручка за 14 дней") {
-            let points = d.chart ?? []
-            if points.isEmpty {
+            let raw = d.chart ?? []
+            // Дозаполняем 14 дней нулями (как на Android): «сегодня» — по часам города заведения.
+            let lastDay = ShopTime.ymd()
+            var shopCal = Calendar(identifier: .gregorian)
+            shopCal.timeZone = ShopTime.current
+            let firstDay = ShopTime.ymd(shopCal.date(byAdding: .day, value: -13, to: Date()) ?? Date())
+            let points = DayFill.fill(raw, from: firstDay, to: lastDay,
+                                      key: { $0.d }, zero: { ChartPoint(d: $0, cnt: 0, rev: 0) })
+            if raw.isEmpty {
                 Text("Пока нет заказов за период")
                     .font(.subheadline).foregroundColor(Brand.muted)
             } else {

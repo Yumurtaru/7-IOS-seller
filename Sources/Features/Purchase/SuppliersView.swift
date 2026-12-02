@@ -187,7 +187,7 @@ struct SupplierEditSheet: View {
                 Section("Поставщик") {
                     TextField("Название *", text: $name)
                     TextField("Телефон", text: $phone.phoneInput).keyboardType(.phonePad)
-                    TextField("E-mail", text: $email)
+                    TextField("Почта", text: $email)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                     TextField("ИНН", text: $inn).keyboardType(.numberPad)
@@ -246,7 +246,7 @@ struct SupplierEditSheet: View {
         guard !mailT.isEmpty, mailT != (initial?.email ?? "").trimmingCharacters(in: .whitespaces) else { return nil }
         let at = mailT.split(separator: "@", omittingEmptySubsequences: false)
         if at.count == 2 && !at[0].isEmpty && at[1].contains(".") && !mailT.contains(" ") { return nil }
-        return "Проверьте e-mail — например, zakaz@postavshik.ru"
+        return "Проверьте адрес почты — например, zakaz@postavshik.ru"
     }
 
     @MainActor private func submit() async {
@@ -415,7 +415,7 @@ struct SupplierDetailView: View {
         SectionCard {
             VStack(alignment: .leading, spacing: 6) {
                 if let p = d.phone, !p.isEmpty { InfoRow(label: "Телефон", value: p) }
-                if let e = d.email, !e.isEmpty { InfoRow(label: "E-mail", value: e) }
+                if let e = d.email, !e.isEmpty { InfoRow(label: "Почта", value: e) }
                 if let i = d.inn, !i.isEmpty { InfoRow(label: "ИНН", value: i) }
                 if let a = d.address, !a.isEmpty { InfoRow(label: "Адрес", value: a) }
                 if let c = d.comment, !c.isEmpty { InfoRow(label: "Комментарий", value: c) }

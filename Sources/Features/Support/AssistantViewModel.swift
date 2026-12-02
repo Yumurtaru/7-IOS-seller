@@ -109,6 +109,8 @@ final class AssistantViewModel: ObservableObject {
     // Поколение: после смены магазина или «Нового разговора» поздние ответы отбрасываем.
     private var gen = 0
     private var localSeq = 0
+    /// Номер отправки: новый вопрос обрывает перепроверки предыдущего.
+    private var sendSeq = 0
 
     var enabled: Bool { status?.enabled == true }
     var maxLength: Int { (status?.maxLength ?? 0) > 0 ? (status?.maxLength ?? AssistantText.defaultMax) : AssistantText.defaultMax }
@@ -177,6 +179,7 @@ final class AssistantViewModel: ObservableObject {
             restore(q)
             return
         }
+        sendSeq += 1
         let g = gen
         localSeq -= 1
         let local = AssistantMessage(id: localSeq, role: "user", text: q)
@@ -208,6 +211,21 @@ final class AssistantViewModel: ObservableObject {
             if keep, let c = chatId { await reloadAfterNoAnswer(c, g) }
             // 503 бывает и «перегружен», и «выключен»: выключен ли — скажет status.
             if e.status == 503 { await recheckOff(e.message, g) }
+        } catch let e as APIError where Self.mayBeDelivered(e) {
+            // Таймаут / обрыв после отправки: сервер вопрос, скорее всего, записал и допишет ответ
+            // (как 504). Пузырь оставляем и перечитываем переписку; повторная отправка — дубль и
+            // двойное списание лимита.
+            guard g == gen else { return }
+            sending = false
+            if let c = chatId {
+                info = "Помощник отвечает дольше обычного — ответ мог прийти. Проверяем переписку."
+                refreshLater(c, question: q, localId: local.id, g)
+            } else {
+                // Первый вопрос новой переписки: chat_id не пришёл, проверять нечем.
+                messages.removeAll { $0.id == local.id }
+                restore(q)
+                sendError = "Ответ не дошёл — связь прервалась. Вопрос вернули в поле: отправьте его ещё раз."
+            }
         } catch {
             guard g == gen else { return }
             sending = false
@@ -215,6 +233,69 @@ final class AssistantViewModel: ObservableObject {
             restore(q)
             sendError = error.localizedDescription
         }
+    }
+
+    /// Запрос ушёл, ответа нет: таймаут или обрыв связи.
+    private static func mayBeDelivered(_ error: APIError) -> Bool {
+        switch error {
+        case .timeout: return true
+        // Без сети запрос точно не ушёл — это обычная ошибка, а не «могло дойти».
+        case .network: return !NetworkMonitor.shared.isOffline
+        default: return false
+        }
+    }
+
+    /// После таймаута: через 4, 10 и 20 с перечитать переписку, пока в ней не появится ответ.
+    /// Новый вопрос, «Новый разговор» или смена магазина (gen) — перестаём.
+    private func refreshLater(_ cid: String, question: String, localId: Int, _ g: Int) {
+        let seq = sendSeq
+        Task { [weak self] in
+            let delays: [UInt64] = [4, 10, 20]
+            for (i, secs) in delays.enumerated() {
+                try? await Task.sleep(nanoseconds: secs * 1_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                guard g == self.gen, !self.sending, self.chatId == cid, seq == self.sendSeq else { return }
+                let last = i == delays.count - 1
+                if await self.reloadAfterTimeout(cid, question: question, localId: localId, seq: seq, last: last, g) { return }
+                if last {
+                    self.info = "Ответа пока нет — откройте переписку позже или спросите ещё раз."
+                }
+            }
+        }
+    }
+
+    private static func norm(_ s: String) -> String {
+        s.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// true — ждать больше нечего (ответ есть, вопрос не дошёл или условия сменились).
+    private func reloadAfterTimeout(_ cid: String, question: String, localId: Int, seq: Int,
+                                    last: Bool, _ g: Int) async -> Bool {
+        guard let h = try? await API.shared.assistantChat(id: cid) else {
+            // Ни одна из трёх загрузок не удалась: проверить нечем — пузырь убираем, текст в поле.
+            if last, g == gen, !sending, chatId == cid, seq == sendSeq {
+                messages.removeAll { $0.id == localId }
+                restore(question)
+                info = nil
+                sendError = "Не удалось проверить, дошёл ли вопрос — вернули его в поле, отправьте ещё раз."
+                return true
+            }
+            return false
+        }
+        guard g == gen, !sending, chatId == cid, seq == sendSeq else { return true }
+        let lastMine = h.messages.last(where: { $0.role == "user" })?.text ?? ""
+        let delivered = Self.norm(lastMine) == Self.norm(question)
+        messages = h.messages
+        handed = h.status == "handed"
+        if !delivered {
+            // Обрыв до сервера: в переписке вопроса нет — возвращаем текст в поле.
+            restore(question)
+            info = nil
+            sendError = "Вопрос не дошёл — вернули его в поле, отправьте ещё раз."
+            return true
+        }
+        if h.messages.last?.role != "user" { info = nil; return true }
+        return false
     }
 
     /// Помощника выключили, пока чат открыт: текст сервера, поле ввода скрыто, входы скрыты.

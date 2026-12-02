@@ -173,20 +173,26 @@ struct KassaRegistersView: View {
         let who = (s.cashier ?? "").isEmpty ? "" : " · \(s.cashier ?? "")"
         let opened = (s.openedAt ?? "").isEmpty ? "" : "Открыта \(DateFmt.short(s.openedAt))"
         let closed = (s.closedAt ?? "").isEmpty ? " · не закрыта" : " · закрыта \(DateFmt.short(s.closedAt))"
+        // Номера нет — по названию кассы, иначе просто «Касса» (не «Касса №0»).
+        let regName = (s.registerName ?? "").trimmingCharacters(in: .whitespaces)
+        let regTitle = (s.registerNumber ?? 0) > 0 ? "Касса №\(s.registerNumber ?? 0)" : (regName.isEmpty ? "Касса" : regName)
+        // Открытая смена: «посчитано» и расхождение ещё не известны — «—», а не «0 ₽».
+        let counted = s.countedCash.map { Money.rub($0) } ?? "—"
+        let expected = s.expectedCash.map { Money.rub($0) } ?? "—"
         return VStack(alignment: .leading, spacing: 4) {
-            Text("Касса №\(s.registerNumber ?? 0)\(who)")
+            Text("\(regTitle)\(who)")
                 .font(.subheadline.weight(.semibold)).foregroundColor(Brand.text)
             Text(opened + closed).font(.caption).foregroundColor(Brand.muted)
             Text("Наличными \(Money.rub(s.cashSales ?? 0)) · картой \(Money.rub(s.cardSales ?? 0)) · чеков: \(s.receipts ?? 0)")
                 .font(.caption).foregroundColor(Brand.muted)
             if s.expectedCash != nil || s.countedCash != nil {
-                Text("Ожидалось в кассе \(Money.rub(s.expectedCash ?? 0)) · посчитано \(Money.rub(s.countedCash ?? 0))")
+                Text("Ожидалось в кассе \(expected) · посчитано \(counted)")
                     .font(.caption).foregroundColor(Brand.muted)
             }
-            if s.diff != nil {
+            if s.diff != nil && diff != 0 {
                 Text("Расхождение \(diff > 0 ? "+" : "")\(Money.rub(diff))")
                     .font(.caption.weight(.semibold))
-                    .foregroundColor(diff == 0 ? Brand.green : Brand.red)
+                    .foregroundColor(diff > 0 ? Brand.green : Brand.red)
             }
         }
         .padding(.vertical, 2)

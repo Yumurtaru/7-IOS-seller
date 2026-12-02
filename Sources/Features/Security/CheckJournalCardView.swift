@@ -60,7 +60,7 @@ struct CheckJournalCardView: View {
     private func load() async {
         guard let key = check.checkKey else { return }
         state = .loading
-        let r = await CJFetch.run(permission: "Безопасность") { try await API.shared.checkJournalCard(key: key) }
+        let r = await CJFetch.run(permission: "Безопасность и журнал") { try await API.shared.checkJournalCard(key: key) }
         switch r {
         case .ok(let c):
             card = c

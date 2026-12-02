@@ -269,25 +269,25 @@ struct ServicesListView: View {
                     Button(role: .destructive) {
                         deleteTarget = service
                     } label: {
-                        Label("Удалить", systemImage: "trash")
+                        Label("Убрать из продажи", systemImage: "trash")
                     }
                 }
             }
         }
         .confirmationDialog(
-            "Удалить услугу?",
+            "Убрать услугу из продажи?",
             isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }),
             titleVisibility: .visible,
             presenting: deleteTarget
         ) { service in
-            Button("Удалить «\(service.name ?? "услугу")»", role: .destructive) {
+            Button("Убрать «\(service.name ?? "услугу")»", role: .destructive) {
                 let s = service
                 deleteTarget = nil
                 Task { await vm.remove(s) }
             }
             Button("Отмена", role: .cancel) { deleteTarget = nil }
         } message: { _ in
-            Text("Свободные окна расписания этой услуги удалятся. Записи клиентов останутся.")
+            Text("Услуга будет выключена, а свободные окна расписания удалятся. Записи клиентов останутся.")
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)

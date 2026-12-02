@@ -100,9 +100,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         // обновляем бейдж «Техподдержка», а открытый чат забирает новое.
         // Показ самого уведомления ниже — как раньше.
         if (info["type"] as? String) == "support_message" {
+            let pushShop = Self.pushShopId(info)
             Task { @MainActor in
                 ShopSupportUnreadStore.shared.forceRefresh()
-                ShopSupportViewModel.liveOnScreen?.pollNow()
+                // Открыт чат точки A, а ответ пришёл точке B — чужую переписку не опрашиваем.
+                if Self.supportPushIsForActiveShop(pushShop) {
+                    ShopSupportViewModel.liveOnScreen?.pollNow()
+                }
             }
         }
         // А78 «Курьеры Yumurta»: открытые карточка заказа и вызова перечитываются
@@ -155,7 +159,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                     return
                 }
             }
-            if msgType == "support_message", ShopSupportViewModel.liveOnScreen != nil {
+            // Баннер гасим, только если открытый чат — той же точки, что в push (shop_id):
+            // ответ другой точке человек иначе не увидит нигде.
+            if msgType == "support_message", ShopSupportViewModel.liveOnScreen != nil,
+               Self.supportPushIsForActiveShop(Self.pushShopId(info)) {
                 completionHandler([])
                 return
             }
@@ -189,6 +196,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             Task { @MainActor in DeepLinkRouter.shared.handlePush(userInfo: info) }
         }
         completionHandler()
+    }
+
+    /// shop_id из push (строка или число); nil — старый сервер не прислал.
+    nonisolated static func pushShopId(_ info: [AnyHashable: Any]) -> Int? {
+        let raw = info["shop_id"]
+        if let s = raw as? String { return Int(s) }
+        if let n = raw as? Int { return n }
+        return nil
+    }
+
+    /// push поддержки относится к активной точке (или точка в push неизвестна).
+    @MainActor static func supportPushIsForActiveShop(_ pushShop: Int?) -> Bool {
+        guard let pushShop else { return true }
+        guard let cur = Session.shared.activeShopId else { return true }
+        return pushShop == cur
     }
 
     /// Ссылка из пуша app_update: только http/https. Другой тип или ссылка негодна — nil (обычное поведение).

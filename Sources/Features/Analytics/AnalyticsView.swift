@@ -117,10 +117,10 @@ struct AnalyticsView: View {
                     TrendText(current: Decimal(m.orders ?? 0), previous: m.prev?.orders.map { Decimal($0) },
                               format: { "\($0)" })
                 }
-                metric("Ср. чек", Money.rub(m.avgCheck)) {
+                metric("Ср. чек (до возвратов)", Money.rub(m.avgCheck)) {
                     TrendText(current: m.avgCheck, previous: m.prev?.avgCheck, format: { Money.rub($0) })
                 }
-                metric("Клиенты", "\(m.clients ?? 0)") {
+                metric("Клиенты (с аккаунтом)", "\(m.clients ?? 0)") {
                     TrendText(current: Decimal(m.clients ?? 0), previous: m.prev?.clients.map { Decimal($0) },
                               format: { "\($0)" })
                 }
@@ -157,6 +157,7 @@ struct AnalyticsView: View {
             Text(value).font(.subheadline.weight(.bold)).foregroundColor(Brand.text)
                 .lineLimit(1).minimumScaleFactor(0.6)
             Text(title).font(.caption2).foregroundColor(Brand.muted)
+                .multilineTextAlignment(.center)
             trend()
         }
         .frame(maxWidth: .infinity)
@@ -168,9 +169,13 @@ struct AnalyticsView: View {
     // ── Выручка по дням ──────────────────────────────────────────────────────
     @ViewBuilder
     private func revenueChart(_ d: AnalyticsData) -> some View {
-        let points = d.byDay ?? []
+        let raw = d.byDay ?? []
+        // Дни без заказов — нулями (как в кабинете), иначе простой выглядит ровной выручкой.
+        let points = DayFill.fill(raw, from: d.from, to: d.to,
+                                  key: { $0.d }, zero: { AnalyticsDayPoint(d: $0, r: 0, c: 0) })
+        let axis = DayFill.axisKeys(points.compactMap { $0.d })
         SectionCard(title: "Выручка по дням") {
-            if points.isEmpty {
+            if raw.isEmpty {
                 Text("Нет заказов за период").font(.subheadline).foregroundColor(Brand.muted)
             } else {
                 Chart(points) { p in
@@ -187,8 +192,20 @@ struct AnalyticsView: View {
                     .foregroundStyle(Brand.accent.opacity(0.15).gradient)
                     .interpolationMethod(.catmullRom)
                 }
-                .chartXAxis(.hidden)
+                .chartXAxis { dayAxis(axis) }
                 .frame(height: 150)
+            }
+        }
+    }
+
+    /// Ось X: 3–4 подписи дат («5 нояб.») вместо скрытой оси.
+    private func dayAxis(_ keys: [String]) -> some AxisContent {
+        AxisMarks(values: keys) { value in
+            AxisGridLine()
+            AxisValueLabel {
+                if let k = value.as(String.self) {
+                    Text(DayFill.shortLabel(k)).font(.caption2)
+                }
             }
         }
     }
@@ -272,9 +289,12 @@ struct AnalyticsView: View {
     // ── Новые vs повторные ───────────────────────────────────────────────────
     @ViewBuilder
     private func sourcesCard(_ d: AnalyticsData) -> some View {
-        let src = d.sources ?? []
-        if !src.isEmpty {
-            SectionCard(title: "Новые и повторные клиенты") {
+        let srcRaw = d.sources ?? []
+        let src = DayFill.fill(srcRaw, from: d.from, to: d.to,
+                               key: { $0.d }, zero: { SourcePoint(d: $0, newC: 0, repC: 0) })
+        let srcAxis = DayFill.axisKeys(src.compactMap { $0.d })
+        if !srcRaw.isEmpty {
+            SectionCard(title: "Новые и повторные заказы") {
                 Chart {
                     ForEach(src) { p in
                         BarMark(x: .value("День", p.d ?? ""),
@@ -286,7 +306,7 @@ struct AnalyticsView: View {
                     }
                 }
                 .chartForegroundStyleScale(["Новые": Brand.accent, "Повторные": Brand.green])
-                .chartXAxis(.hidden)
+                .chartXAxis { dayAxis(srcAxis) }
                 .frame(height: 150)
             }
         }

@@ -39,7 +39,7 @@ struct MainTabView: View {
     var body: some View {
         TabView(selection: $tab) {
             DashboardView()
-                .tabItem { Label("Дашборд", systemImage: "chart.bar.fill") }
+                .tabItem { Label("Сводка", systemImage: "chart.bar.fill") }
                 .tag("dashboard")
 
             // Вкладки тоже под правами: сотрудник не должен видеть раздел,

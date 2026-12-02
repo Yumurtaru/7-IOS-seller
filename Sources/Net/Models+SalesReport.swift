@@ -240,14 +240,17 @@ struct SalesDay: Decodable {
     @LenientDecimal var online: Decimal?
     @LenientDecimal var pending: Decimal?
     @LenientDecimal var other: Decimal?
+    /// Зачёт сертификата (слой «Сертификат» в кабинете). Старый сервер — nil.
+    @LenientDecimal var gift: Decimal?
 
-    /// Сумма способа по коду methods[].code (cash, card, sbp, online, pending, other).
+    /// Сумма способа по коду methods[].code (cash, card, sbp, online, gift, pending, other).
     func amount(_ code: String) -> Decimal {
         switch code {
         case "cash": return cash ?? 0
         case "card": return card ?? 0
         case "sbp": return sbp ?? 0
         case "online": return online ?? 0
+        case "gift": return gift ?? 0
         case "pending": return pending ?? 0
         case "other": return other ?? 0
         default: return 0

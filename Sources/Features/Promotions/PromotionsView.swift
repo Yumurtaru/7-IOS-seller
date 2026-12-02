@@ -164,7 +164,7 @@ struct PromotionRow: View {
                 }
             }
             if promo.archived != true && promo.isActive == true && !Session.shared.can("promotions.delete") {
-                Text("Остановить действующую акцию может владелец или сотрудник с правом «Удалять акции».")
+                Text("Остановить действующую акцию может владелец или сотрудник с правом «Удалять акции и промокоды».")
                     .font(.caption2).foregroundColor(Brand.muted)
             }
             if let desc = promo.description, !desc.isEmpty {

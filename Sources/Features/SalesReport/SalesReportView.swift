@@ -94,8 +94,8 @@ struct SalesReportView: View {
     @StateObject private var vm = SalesReportViewModel()
     @ObservedObject private var feature = SalesReportFeature.shared
 
-    private let methodOrder = ["cash", "card", "sbp", "online", "pending"]
-    private let methodTitles = ["cash": "Наличные", "card": "Карта", "sbp": "QR", "online": "Онлайн", "pending": "Ждёт оплаты"]
+    private let methodOrder = ["cash", "card", "sbp", "online", "gift", "pending"]
+    private let methodTitles = ["cash": "Наличные", "card": "Карта", "sbp": "QR", "online": "Онлайн", "gift": "Сертификат", "pending": "Ждёт оплаты"]
 
     var body: some View {
         ScrollView {
@@ -235,8 +235,10 @@ struct SalesReportView: View {
                                 accessibility: SR.dShort(day.date) + ": " + SR.rub(day.revenue))
                 }, height: 170)
                 // Итоги периода по способам — текстом в легенде (паритет с Android).
-                SRLegend(items: methodOrder.map { code in
+                // «Сертификат» — только если им что-то оплачено за период (как в кабинете).
+                SRLegend(items: methodOrder.compactMap { (code: String) -> (String, Color)? in
                     let total = d.byDay.reduce(Decimal(0)) { $0 + $1.amount(code) }
+                    if code == "gift" && total <= 0 { return nil }
                     return ((methodTitles[code] ?? code) + " " + SR.rub(total), SR.methodColor(code))
                 })
             }
@@ -321,7 +323,7 @@ struct SalesReportView: View {
             ("Ждёт оплаты", s?.pending, nil),
             ("Чаевые", s?.tips, nil),
             ("Доставка", s?.delivery, nil),
-            ("Сервисный сбор", s?.serviceFee, nil),
+            ("Сервисный сбор с клиента", s?.serviceFee, nil),
         ]
         let showLossLink = (s?.discountManual ?? 0) > 0 && session.can("security") && feature.loss
         return SectionCard(title: "Скидки и прочее") {

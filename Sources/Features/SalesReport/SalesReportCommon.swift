@@ -37,6 +37,7 @@ enum SR {
         case "card": return hex(0x2563EB)
         case "sbp": return hex(0x7C3AED)
         case "online": return hex(0xF59E0B)
+        case "gift": return hex(0xDB2777)
         case "pending": return hex(0xCBD5E1)
         default: return hex(0x94A3B8)
         }

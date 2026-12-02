@@ -170,15 +170,16 @@ final class PushManager: ObservableObject {
         do {
             let d = try await API.shared.sendPushTest()
             var lines: [String] = []
-            lines.append(d.apnsConfigured ? "APNs на сервере: настроен"
-                                          : "APNs на сервере: НЕ настроен (нет ключа .p8, Key ID или Team ID)")
+            lines.append(d.apnsConfigured ? "Уведомления на сервере: настроены"
+                                          : "Уведомления на сервере не настроены — напишите в поддержку")
             lines.append("Топик продавца: " + d.topicSeller)
             if d.tokens.isEmpty {
                 lines.append("Токенов в базе: НЕТ — сервер не получил токен этого устройства.")
             } else {
                 lines.append("Токены в базе:")
                 for t in d.tokens {
-                    lines.append(" • " + t.platform + (t.active ? "" : " (отключён)") + " — " + t.token)
+                    // Полный токен устройства на экране не нужен: первые 8 знаков для сверки.
+                    lines.append(" • " + t.platform + (t.active ? "" : " (отключён)") + " — " + String(t.token.prefix(8)) + "…")
                 }
             }
             lines.append("Отправлено: \(d.sent)")

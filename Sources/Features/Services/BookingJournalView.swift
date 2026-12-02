@@ -186,8 +186,11 @@ struct BookingJournalView: View {
 
     private func bookingRow(_ b: SlotDayBooking) -> some View {
         let cancelled = b.status == "cancelled"
-        let line = Az.bookingLine(orderId: b.orderId ?? 0, dailyNumber: b.dailyNumber,
-                                  client: b.client, guests: b.guests ?? 1)
+        let baseLine = Az.bookingLine(orderId: b.orderId ?? 0, dailyNumber: b.dailyNumber,
+                                      client: b.client, guests: b.guests ?? 1)
+        // Мастер брони: колонка окна — по первому мастеру услуги, запись могла быть к другому.
+        let masterName = (b.master ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let line = masterName.isEmpty ? baseLine : "\(baseLine) · \(masterName)"
         let phone = (b.phone ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let tel = phone.isEmpty ? nil : URL(string: "tel://" + phone.filter { "+0123456789".contains($0) })
         return VStack(alignment: .leading, spacing: 3) {

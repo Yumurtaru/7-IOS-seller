@@ -1206,13 +1206,19 @@ struct ServiceSlot: Decodable, Identifiable {
     var timeEnd: String?
     @LenientBool var isAvailable: Bool?
     @LenientInt var orderId: Int?
+    /// Круг Ж: места окна (групповая услуга). Старый сервер не шлёт — nil.
+    @LenientInt var capacity: Int?
+    @LenientInt var booked: Int?
+    @LenientInt var free: Int?
+    @LenientBool var closedBySeller: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, date
+        case id, date, capacity, booked, free
         case timeStart = "time_start"
         case timeEnd = "time_end"
         case isAvailable = "is_available"
         case orderId = "order_id"
+        case closedBySeller = "closed_by_seller"
     }
     var slotId: Int { id ?? 0 }
 }

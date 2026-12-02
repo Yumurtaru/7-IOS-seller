@@ -133,7 +133,7 @@ final class ShopSettingsViewModel: ObservableObject {
         // «Сохранено» показывалось и над стёртым полем, а после перезахода
         // старое значение возвращалось. Говорим об этом и возвращаем его в форму.
         let labels = ["name": "Название", "description": "Описание", "address": "Адрес",
-                      "phone": "Телефон", "email": "Email", "inn": "ИНН"]
+                      "phone": "Телефон", "email": "Почта", "inn": "ИНН"]
         let now = mainValues()
         let order = ["name", "description", "address", "phone", "email", "inn"]
         let cleared = order.filter { key in
@@ -496,7 +496,7 @@ struct ShopSettingsView: View {
         switch session.shopStatus {
         case "blocked": return "Клиенты её сейчас не видят. Причину уточните у поддержки площадки."
         case "review", "pending": return "Клиенты её пока не видят — ждём решения администратора площадки."
-        default: return "Клиенты её пока не видят. Что заполнить и кнопка «Отправить на проверку» — на «Дашборде»."
+        default: return "Клиенты её пока не видят. Что заполнить и кнопка «Отправить на проверку» — на «Сводке»."
         }
     }
 
@@ -528,7 +528,7 @@ struct ShopSettingsView: View {
             TextField("Описание", text: $vm.descriptionText, axis: .vertical).lineLimit(2...4)
             TextField("Адрес", text: $vm.address)
             TextField("Телефон", text: $vm.phone.phoneInput).keyboardType(.phonePad)
-            TextField("Email", text: $vm.email)
+            TextField("Почта", text: $vm.email)
                 .keyboardType(.emailAddress).textInputAutocapitalization(.never)
             TextField("ИНН", text: $vm.inn).keyboardType(.numberPad)
             Picker("Форма организации", selection: $vm.orgType) {

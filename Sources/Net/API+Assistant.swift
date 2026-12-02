@@ -19,7 +19,7 @@ extension API {
         return try AssistantEnvelope<AssistantChatHistory>.unwrap(status: s, data: d)
     }
 
-    /// Вопрос: ответ модели — 10–30 с, ждём до 60. chatId = nil — новая переписка.
+    /// Вопрос: ответ модели — 10–30 с, ждём до 90. chatId = nil — новая переписка.
     /// 502 — AssistantError с chatId (вопрос сохранён).
     func assistantAsk(text: String, chatId: String?) async throws -> AssistantAskResult {
         let body: [String: Any?] = ["text": text, "audience": AssistantText.audience,

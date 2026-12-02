@@ -75,7 +75,12 @@ final class BookingsViewModel: ObservableObject {
     /// Группировка по датам для календарного вида списка.
     var grouped: [(date: String, bookings: [Booking])] {
         let dict = Dictionary(grouping: items) { $0.date ?? "" }
-        return dict.keys.sorted(by: >).map { (date: $0, bookings: dict[$0] ?? []) }
+        // Сегодня — сверху, затем ближайшие дни по возрастанию, затем прошлые (новые выше).
+        let today = ShopTime.ymd()
+        let future = dict.keys.filter { $0 > today }.sorted()
+        let past = dict.keys.filter { $0 < today }.sorted(by: >)
+        let head = dict.keys.contains(today) ? [today] : []
+        return (head + future + past).map { (date: $0, bookings: dict[$0] ?? []) }
     }
 }
 
@@ -291,24 +296,38 @@ struct BookingRow: View {
         // orders.status, отмена — orders.cancel. Иначе нажатие кончалось 403.
         let canStatus = Session.shared.can("orders.status")
         let canCancel = Session.shared.can("orders.cancel")
-        if s == "new" || s == "accepted" {
+        if s == "new" || s == "accepted" || booking.orderId != nil {
             WrapHStack(spacing: 8) {
-                if s == "new" && canStatus {
-                    smallButton("Подтвердить", color: Brand.green) { onStatus("accepted") }
+                if s == "new" || s == "accepted" {
+                    if s == "new" && canStatus {
+                        smallButton("Подтвердить", color: Brand.green) { onStatus("accepted") }
+                    }
+                    // Паритет с Android: сервер разрешает new → done (seller_services.php,
+                    // bookings status: $allowed['new']) — клиент пришёл без подтверждения.
+                    // Но только когда визит уже начался: у будущих записей сервер отвечает 422.
+                    if canStatus && visitStarted {
+                        smallButton("Выполнена", color: Brand.green) { onStatus("done") }
+                    }
+                    if canCancel {
+                        smallButton("Отменить", color: Brand.red) { askCancel = true }
+                    }
                 }
-                // Паритет с Android: сервер разрешает new → done (seller_services.php,
-                // bookings status: $allowed['new']) — клиент пришёл без подтверждения.
-                if canStatus {
-                    smallButton("Выполнена", color: Brand.green) { onStatus("done") }
+                // «Чат» — и у выполненных, и у отменённых записей (как на Android).
+                if booking.orderId != nil {
+                    smallButton("Чат", color: Brand.chip, textColor: Brand.text) { onChat() }
                 }
-                if canCancel {
-                    smallButton("Отменить", color: Brand.red) { askCancel = true }
-                }
-                smallButton("Чат", color: Brand.chip, textColor: Brand.text) { onChat() }
             }
             .padding(.top, 2)
             .disabled(busy)
         }
+    }
+
+    /// Визит уже начался (дата + time_start — стенные часы города заведения).
+    private var visitStarted: Bool {
+        guard let day = booking.date, !day.isEmpty, let t = booking.timeStart, !t.isEmpty else { return true }
+        let full = t.count == 5 ? t + ":00" : String(t.prefix(8))
+        guard let start = ShopTime.wallDate(day + " " + full) else { return true }
+        return start <= Date()
     }
 
     private func smallButton(_ title: String, color: Color, textColor: Color = .white,

@@ -415,7 +415,7 @@ struct OrdersView: View {
             return "Измените фильтры, чтобы увидеть другие заказы."
         }
         switch session.shopStatus {
-        case "draft": return "Организация ещё не опубликована — клиенты её не видят. Заполните чек-лист на Дашборде и отправьте на проверку."
+        case "draft": return "Организация ещё не опубликована — клиенты её не видят. Заполните чек-лист на Сводке и отправьте на проверку."
         case "review": return "Организация на проверке. Заказы начнут приходить после публикации."
         case "paused": return "Магазин на паузе — новые заказы не принимаются. Включить приём можно в разделе «Ещё»."
         default: return "Новые заказы появятся здесь со звуковым сигналом"
@@ -507,7 +507,7 @@ struct OrdersConnectionBanner: View {
                     Image(systemName: "wifi.slash")
                         .font(.headline)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Нет связи с сервером — новые заказы не приходят")
+                        Text("Нет связи с сервером — новые заказы могут не прийти")
                             .font(.subheadline.weight(.bold))
                             .fixedSize(horizontal: false, vertical: true)
                         Text(subtitle)

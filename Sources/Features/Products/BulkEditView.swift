@@ -211,7 +211,7 @@ struct BulkEditView: View {
                     }
                 }
             } else {
-                Text("Нет права «Цены» — поля закрыты").foregroundColor(Brand.muted)
+                Text("Нет права «Менять цены» — поля закрыты").foregroundColor(Brand.muted)
             }
         }
     }

@@ -239,8 +239,17 @@ struct SlotsView: View {
     }
 
     private func slotCell(_ slot: ServiceSlot) -> some View {
-        let busy = slot.orderId != nil
-        let off = slot.isAvailable != true && !busy
+        // Окно с местами (групповая услуга): order_id указывает на первую бронь, но
+        // «Занят» — только когда мест не осталось. Закрыть остаток можно и при бронях.
+        let hasBooking = slot.orderId != nil
+        let cap = slot.capacity ?? 0
+        let group = cap > 1
+        let freeLeft = slot.free ?? 0
+        let closedByMe = slot.closedBySeller == true
+        let busy = hasBooking && !(group && (freeLeft > 0 || closedByMe))
+        let partial = hasBooking && group && freeLeft > 0 && !closedByMe
+        let off = !busy && !partial && (slot.isAvailable != true || closedByMe)
+        let caption: String = partial ? "Свободно \(freeLeft) из \(cap)" : (busy ? "Запись" : (off ? "Закрыт" : "Свободен"))
         return Menu {
             if busy {
                 Text("Занят записью — управление на экране «Записи»")
@@ -248,21 +257,24 @@ struct SlotsView: View {
                 Button {
                     Task { await vm.toggle(slot) }
                 } label: {
-                    Label(off ? "Открыть слот" : "Закрыть слот",
+                    Label(off ? "Открыть слот" : (partial ? "Закрыть оставшиеся места" : "Закрыть слот"),
                           systemImage: off ? "lock.open" : "lock")
                 }
-                Button(role: .destructive) {
-                    Task { await vm.remove(slot) }
-                } label: {
-                    Label("Удалить", systemImage: "trash")
+                if !hasBooking {
+                    Button(role: .destructive) {
+                        Task { await vm.remove(slot) }
+                    } label: {
+                        Label("Удалить", systemImage: "trash")
+                    }
                 }
             }
         } label: {
             VStack(spacing: 2) {
                 Text(DateFmt.time(slot.timeStart))
                     .font(.subheadline.weight(.bold))
-                Text(busy ? "Запись" : (off ? "Закрыт" : "Свободен"))
+                Text(caption)
                     .font(.caption2)
+                    .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
@@ -294,7 +306,8 @@ struct GenerateSlotsSheet: View {
     private var windowOK: Bool {
         let c = Calendar.current
         let a = c.component(.hour, from: timeFrom) * 60 + c.component(.minute, from: timeFrom)
-        let b = c.component(.hour, from: timeTo) * 60 + c.component(.minute, from: timeTo)
+        var b = c.component(.hour, from: timeTo) * 60 + c.component(.minute, from: timeTo)
+        if b == 0 { b = 24 * 60 }   // 00:00 в «Конец» = до полуночи (сервер принимает «24:00»)
         return b > a
     }
 
@@ -353,9 +366,10 @@ struct GenerateSlotsSheet: View {
                             // Время уходит на сервер: формат фиксированный, без
                             // «AM/PM» при 12-часовой настройке телефона (QA1480).
                             let tf = DateFormatter(); tf.locale = Locale(identifier: "en_US_POSIX"); tf.dateFormat = "HH:mm"
+                            let endText = tf.string(from: timeTo)
                             let ok = await vm.generate(from: from, to: to,
                                                        timeFrom: tf.string(from: timeFrom),
-                                                       timeTo: tf.string(from: timeTo),
+                                                       timeTo: endText == "00:00" ? "24:00" : endText,
                                                        weekdays: Array(weekdays).sorted())
                             isGenerating = false
                             if ok { dismiss() }

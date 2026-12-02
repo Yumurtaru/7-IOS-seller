@@ -246,7 +246,7 @@ final class MarkingModel: ObservableObject {
     static func loadErrorText(_ error: Error) -> String {
         if let e = error as? APIDetailedError {
             if e.code == "crpt_auth" { return loginText }
-            if e.status == 403 { return "Раздел «Честный ЗНАК» доступен с правом «Склад» — обратитесь к владельцу" }
+            if e.status == 403 { return "Раздел «Честный ЗНАК» доступен с правом «Остатки и склады» — обратитесь к владельцу" }
             if e.status == 404 && (e.code == nil || e.code == "no_route") {
                 return "Раздел «Честный ЗНАК» появится после обновления сайта"
             }

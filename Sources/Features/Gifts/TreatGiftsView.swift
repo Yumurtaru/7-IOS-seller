@@ -349,7 +349,7 @@ struct TreatGiftsView: View {
                 }
                 .disabled(vm.saving || !vm.dirty)
             } else {
-                Text("Менять настройки может сотрудник с правом «Клиенты → бонусы».")
+                Text("Менять настройки может сотрудник с правом «Начислять и списывать бонусы».")
                     .font(.footnote).foregroundColor(Brand.muted)
             }
         }

@@ -274,7 +274,7 @@ struct EmployeeEditSheet: View {
                     TextField("ФИО", text: $fullName)
                     TextField("Телефон", text: $phone.phoneInput).keyboardType(.phonePad)
                         .disabled(employee != nil && !canPin)   // телефон меняет владелец (иначе 403), как на Android
-                    TextField("Email", text: $email)
+                    TextField("Почта", text: $email)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
                     TextField("Должность", text: $position)

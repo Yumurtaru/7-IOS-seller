@@ -49,14 +49,16 @@ enum APIError: LocalizedError {
         case .server(let m): return m
         // Сбой сервера без текста — подсказываем, что можно повторить (набранное не теряется).
         // 81/82-SI-1: без кода и технических деталей — человеку важно «временно недоступен».
+        // 4xx — не «сбой сервера»: берём тот же текст, что и для ответов с кодом (без цифр кода).
         case .http(let c):   return c >= 500 ? "Сервер временно недоступен — попробуйте ещё раз через минуту"
-                                         : "Ошибка сервера (\(c)) — попробуйте ещё раз через минуту"
-        case .network:       return "Нет соединения с интернетом"
+                                         : API.statusText(c)
+        case .network:       return "Нет соединения с сервером — проверьте интернет и повторите"
         // Без сети запрос ждёт связь (waitsForConnectivity) и кончается таймаутом —
         // подсказываем про интернет, а не только «время вышло».
-        case .timeout:       return "Нет ответа от сервера — проверьте интернет и попробуйте ещё раз"
-        case .unauthorized:  return "Сессия истекла, войдите снова"
-        case .decoding:      return "Не удалось обработать ответ сервера"
+        // Запрос мог дойти до сервера — просим проверить результат (тот же текст, что на Android и у курьера).
+        case .timeout:       return "Сервер не ответил вовремя — проверьте результат и повторите"
+        case .unauthorized:  return "Сессия истекла — войдите снова"
+        case .decoding:      return "Ошибка ответа сервера — обновите приложение"
         }
     }
 
@@ -197,7 +199,7 @@ enum SellerErrorText {
     }
 
     private static let labels: [String: String] = [
-        "name": "Название", "price": "Цена", "email": "E-mail", "phone": "Телефон",
+        "name": "Название", "price": "Цена", "email": "Почта", "phone": "Телефон",
         "password": "Пароль", "login": "Логин", "inn": "ИНН", "address": "Адрес",
     ]
 }
@@ -494,7 +496,7 @@ final class API {
             return "Слишком много запросов — подождите минуту и повторите"
         // М1: сбой сервера — подсказываем повтор; вместо голого «Ошибка 400» — понятная фраза.
         case 500...: return "Сервер временно недоступен — попробуйте ещё раз через минуту"
-        default:  return "Запрос не выполнен (код \(code)) — попробуйте ещё раз"
+        default:  return "Запрос не выполнен — попробуйте ещё раз"
         }
     }
 
@@ -656,12 +658,12 @@ final class API {
     /// (401 → refresh → один повтор → выход) и 403 → перечитать права, но БЕЗ разбора
     /// кабинетного конверта: у /api/v1/assistant/… мобильный конверт, а из тела
     /// ошибки 502 нужен error.details.chat_id. Возвращает HTTP-статус и тело.
-    /// long — ответ модели (10–30 с): ждём до 60 с сессией без ожидания связи.
+    /// long — ответ модели (10–30 с): ждём до 90 с сессией без ожидания связи.
     /// Без повторов (вопрос не задваиваем).
     func rawRequest(_ method: String, _ path: String, query: [String: String] = [:],
                     body: [String: Any?]? = nil, long: Bool = false) async throws -> (Int, Data) {
         var req = makeRequest(method, path, query: query, jsonBody: body)
-        if long { req.timeoutInterval = 60 }
+        if long { req.timeoutInterval = 90 }   // как у файлов: сервер ждёт модель до 60 с + поиск и запись
         return try await raw(req, long: long, isRetryAfterRefresh: false)
     }
 
@@ -954,7 +956,7 @@ final class API {
         let (data, resp) = try await session.data(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if status == 404 {
-            throw APIError.server("На сервере нет /api/v1/push/test — файлы routes/api_v1.php и core/Push.php ещё не залиты на хостинг.")
+            throw APIError.server("Проверка уведомлений пока недоступна — обновите приложение позже")
         }
         guard status == 200 else { throw APIError.http(status) }
         struct Env: Decodable { let success: Bool; let data: PushDiag? }

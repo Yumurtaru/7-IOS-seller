@@ -592,9 +592,12 @@ struct AnalyticsData: Decodable {
     var donut: [DonutSlice]?
     var funnel: FunnelData?
     var sources: [SourcePoint]?
+    /// Границы периода (местные даты «ГГГГ-ММ-ДД»): по ним дни без заказов дозаполняются нулями. nil — старый сервер.
+    var from: String?
+    var to: String?
 
     enum CodingKeys: String, CodingKey {
-        case period, metrics, heatmap, top, donut, funnel, sources
+        case period, metrics, heatmap, top, donut, funnel, sources, from, to
         case byDay = "by_day"
     }
 }
@@ -757,6 +760,14 @@ struct CommissionReport: Decodable {
     @LenientInt var cnt: Int?
     /// true — у сотрудника нет права «Финансы», суммы нулями. Старый сервер — nil.
     @LenientBool var hidden: Bool?
+    /// Возвращено комиссии по возвратам (строка «0.00»). Старый сервер — nil.
+    @LenientDecimal var refunded: Decimal?
+
+    /// «К списанию» = комиссия + сбор − возвращено, не меньше нуля (как в кабинете).
+    var toCharge: Decimal {
+        let v = (comm ?? 0) + (fee ?? 0) - (refunded ?? 0)
+        return v < 0 ? 0 : v
+    }
 }
 
 struct ReportTotals: Decodable {
