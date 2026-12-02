@@ -537,8 +537,13 @@ struct OrderWaitLabel: View {
 
 /// «Ещё → Уведомления»: повторный сигнал по непринятым и «не гасить экран».
 struct OrderAlertSettingsRows: View {
-    @AppStorage(OrderAlertPrefs.repeatRingKey) private var repeatRing = true
+    @AppStorage private var repeatRing: Bool
     @AppStorage(OrderAlertPrefs.keepScreenOnKey) private var keepScreenOn = false
+
+    /// Круг Г: значение по умолчанию зависит от типа точки (у жилья — выкл.), как на Android.
+    init() {
+        _repeatRing = AppStorage(wrappedValue: OrderAlertPrefs.defaultRepeatRing, OrderAlertPrefs.repeatRingKey)
+    }
 
     var body: some View {
         Toggle(isOn: $repeatRing) {

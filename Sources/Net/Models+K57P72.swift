@@ -64,9 +64,12 @@ struct SubstituteInfo: Decodable {
     var deadlineAt: String?
     @LenientBool var needsCall: Bool?
     var original: SubstituteOriginal?
+    /// Круг Г: сколько продавцу вернуть покупателю по этой замене (оплаченный заказ; "180.00" строкой). Старый сервер — nil.
+    @LenientDecimal var refundDue: Decimal?
 
     enum CodingKeys: String, CodingKey {
         case name, photo, qty, price, sum, status, outcome, original
+        case refundDue = "refund_due"
         case productId = "product_id"
         case deadlineAt = "deadline_at"
         case needsCall = "needs_call"
@@ -84,6 +87,7 @@ struct SubstituteInfo: Decodable {
         deadlineAt = (try? c?.decodeIfPresent(String.self, forKey: .deadlineAt)) ?? nil
         _needsCall = (try? c?.decode(LenientBool.self, forKey: .needsCall)) ?? LenientBool(wrappedValue: nil)
         original = (try? c?.decodeIfPresent(SubstituteOriginal.self, forKey: .original)) ?? nil
+        _refundDue = (try? c?.decode(LenientDecimal.self, forKey: .refundDue)) ?? LenientDecimal(wrappedValue: nil)
     }
 }
 

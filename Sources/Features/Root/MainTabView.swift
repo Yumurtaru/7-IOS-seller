@@ -122,7 +122,7 @@ struct MainTabView: View {
                     // и броней её не забирают — id остался бы и открылся в другом магазине.
                     if t == "orders" && (isService || isLodging) {
                         router.openOrderId = nil
-                        if isLodging { router.openChatForOrderId = nil }
+                        // Круг Г: чат по броне открывает сам экран «Брони» (LodgingBookingsView).
                     }
                     // Карточку товара открывает только ProductsView (не услуги и не жильё).
                     if t == "products" && (isService || isLodging) { router.openProductId = nil }

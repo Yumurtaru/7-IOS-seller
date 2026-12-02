@@ -143,6 +143,8 @@ final class DeepLinkRouter: ObservableObject {
 
         // П-21.1: push без type — переход по ключу screen (бронь жилья).
         let screen = userInfo["screen"] as? String
+        // Круг Г: audit + action=loss_digest — недельная сводка потерь («Контроль потерь»).
+        let action = userInfo["action"] as? String
         // А78: pool_call — вызов курьера Yumurta (call_id, event).
         let callId = (userInfo["call_id"] as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
             ?? userInfo["call_id"] as? Int
@@ -156,7 +158,7 @@ final class DeepLinkRouter: ObservableObject {
         lastPushAt = Date()
 
         guard let sid = shopId else {
-            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId, docId: docId); return
+            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId, docId: docId, action: action); return
         }
         // Push другого магазина (ответ на заявку №17): сначала переключаем
         // магазин — иначе заказ открывался в чужом и был «не найден».
@@ -189,14 +191,14 @@ final class DeepLinkRouter: ObservableObject {
                 await s.switchShop(to: sid)
                 guard s.activeShopId == sid else { return }   // не переключилось — ошибку покажет bootError
             }
-            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId, docId: docId)
+            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId, docId: docId, action: action)
         }
     }
 
     /// Сначала «полезная нагрузка», вкладка — последней: подписчики видят её целиком.
     /// Неизвестный type (и push без перехода: approval, пустой data) — просто
     /// открытое приложение.
-    private func route(type: String?, orderId: Int?, returnId: Int?, screen: String? = nil, callId: Int? = nil, productId: Int? = nil, docId: Int? = nil) {
+    private func route(type: String?, orderId: Int?, returnId: Int?, screen: String? = nil, callId: Int? = nil, productId: Int? = nil, docId: Int? = nil, action: String? = nil) {
         switch type {
         // А58/П-21.1: «курьер не смог доставить» (order_returned), отмена заказа
         // и сбой передачи на кассу — тоже про конкретный заказ: открываем его.
@@ -215,7 +217,8 @@ final class DeepLinkRouter: ObservableObject {
         // Тревога безопасности и новая бронь стола раньше только открывали
         // приложение: ведём в «Ещё» → «Безопасность» / «Брони столов».
         case "audit":
-            openSection = "security"
+            // Круг Г: недельная сводка потерь — «Контроль потерь», остальные тревоги — «Безопасность».
+            openSection = action == "loss_digest" ? "loss" : "security"
             requestedTab = "more"
         case "reservation":
             openSection = "reservations"
@@ -294,11 +297,15 @@ final class DeepLinkRouter: ObservableObject {
         case "crpt":
             openSection = (docId ?? 0) > 0 ? "marking" : "marking_kegs"
             requestedTab = "more"
-        // Сдача наличных курьером не принята — «Курьеры Yumurta» → расчёты (call_id 0).
+        // Круг Г: «Кешбэк не начислен» — «Программа лояльности».
+        case "loyalty_missed":
+            openSection = "loyalty"
+            requestedTab = "more"
+        // Сдача наличных курьером не принята — это решение по деньгам курьера, а не расчёты
+        // курьеров площадки (раньше вело в «Курьеры Yumurta»): открываем «Курьеры» заведения, где «Сдача наличных».
         case "handover_rejected":
-            if Session.shared.can("orders") {
-                openPoolCallId = 0
-                openSection = "pool"
+            if Session.shared.can("couriers") {
+                openSection = "couriers"
                 requestedTab = "more"
             }
         case nil:

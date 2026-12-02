@@ -162,8 +162,9 @@ final class LodgingBookingsViewModel: ObservableObject {
             let paid = ack.paid ?? 0
             if let p = ack.penalty, p > 0 {
                 if paid >= p {
+                    // Круг Г: приложение деньги не возвращает — продавец возвращает гостю сам.
                     info = "Удержано \(Money.rub(p))"
-                        + ((ack.refund ?? 0) > 0 ? ", гостю возвращается \(Money.rub(ack.refund))" : "")
+                        + ((ack.refund ?? 0) > 0 ? ", верните гостю \(Money.rub(ack.refund))" : "")
                 } else if paid > 0 {
                     // Через площадку прошло меньше удержания: разница остаётся
                     // требованием объекта к гостю, а не списанием.
@@ -172,7 +173,7 @@ final class LodgingBookingsViewModel: ObservableObject {
                     info = "Объект вправе удержать \(Money.rub(p)) — через площадку оплаты не было, счёт гостю выставляете сами"
                 }
             } else if (ack.refund ?? 0) > 0 {
-                info = "Гостю возвращается \(Money.rub(ack.refund))"
+                info = "Верните гостю \(Money.rub(ack.refund))"
             }
             // load() начинает с error = nil; info = nil — раньше текст об
             // удержании и возврате стирался, не успев появиться. Ставим после.
@@ -252,7 +253,9 @@ struct LodgingBookingsView: View {
                 filterRow
                 List {
                     ForEach(vm.items) { b in
-                        LodgingBookingCard(booking: b, serverToday: vm.today?.date) { to in
+                        LodgingBookingCard(booking: b, serverToday: vm.today?.date, onChat: {
+                            if let oid = b.orderId, oid > 0 { sheet = .chat(oid) }
+                        }) { to in
                             if to == "cancelled" || to == "no_show" {
                                 sheet = .note(LodgingNoteTarget(booking: b, status: to))
                             } else {
@@ -295,6 +298,8 @@ struct LodgingBookingsView: View {
                     LodgingNoteSheet(target: t, vm: vm)
                 case .counter:
                     LodgingCounterBookingSheet(vm: vm)
+                case .chat(let oid):
+                    OrderChatView(orderId: oid).id(oid)
                 }
             }
             .task { await vm.load(silent: true) }
@@ -314,6 +319,14 @@ struct LodgingBookingsView: View {
             .onReceive(router.$requestedTab.receive(on: DispatchQueue.main)) { t in
                 guard t == "orders" else { return }
                 if vm.status.isEmpty { Task { await vm.load(silent: true) } } else { vm.setStatus("") }
+            }
+            // Круг Г: push «сообщение гостя» (order_chat) — переписка по брони открывается
+            // здесь же (раньше MainTabView сбрасывал переход, и ответить гостю было нельзя).
+            .onReceive(router.$openChatForOrderId.receive(on: DispatchQueue.main)) { id in
+                guard let id else { return }
+                router.openChatForOrderId = nil
+                router.openOrderId = nil
+                sheet = .chat(id)
             }
         }
     }
@@ -374,10 +387,12 @@ struct LodgingBookingsView: View {
 enum LodgingBookingsSheet: Identifiable {
     case note(LodgingNoteTarget)
     case counter
+    case chat(Int)
 
     var id: String {
         switch self {
         case .note(let t): return "note-\(t.id)"
+        case .chat(let oid): return "chat-\(oid)"
         case .counter:     return "counter"
         }
     }
@@ -394,6 +409,8 @@ private struct LodgingBookingCard: View {
     let booking: LodgingBooking
     /// today.date из ответа списка — «сегодня» сервера (Москва). nil — старый сервер.
     let serverToday: String?
+    /// Круг Г: «Написать гостю» — чат по заказу брони.
+    let onChat: () -> Void
     let onAction: (String) -> Void
 
     var body: some View {
@@ -428,10 +445,17 @@ private struct LodgingBookingCard: View {
                     .font(.caption).foregroundColor(Brand.muted)
             }
             if (booking.prepay ?? 0) > 0 {
-                Text("Предоплата \(Money.rub(booking.prepay))"
-                     + (booking.paymentStatus == "paid" ? " — оплачена" : " — не оплачена"))
+                // Круг Г: касса пишет в журнал брони, а не в заказ — payment_status остаётся pending.
+                // Оплачено по сумме (paid ≥ предоплаты) — то же, что «оплачена».
+                let prepayPaid = Self.prepayIsPaid(booking)
+                let prepayWord = prepayPaid ? "оплачена" : "не оплачена"
+                Text("Предоплата \(Money.rub(booking.prepay)) — \(prepayWord)")
                     .font(.caption)
-                    .foregroundColor(booking.paymentStatus == "paid" ? Brand.green : Brand.amber)
+                    .foregroundColor(prepayPaid ? Brand.green : Brand.amber)
+            }
+            if let pen = booking.penaltyAmount, pen > 0, booking.status == "cancelled" || booking.status == "no_show" {
+                Text(Self.penaltyLine(pen, paid: booking.paid))
+                    .font(.caption).foregroundColor(Brand.amber)
             }
             if let money = Self.moneyLine(booking) {
                 Text(money).font(.caption).foregroundColor(Brand.muted)
@@ -454,11 +478,15 @@ private struct LodgingBookingCard: View {
             if let n = booking.sellerNote, !n.isEmpty {
                 Text("Заметка: \(n)").font(.caption).foregroundColor(Brand.muted)
             }
-            if !actions.isEmpty {
+            if !actions.isEmpty || (booking.orderId ?? 0) > 0 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(actions, id: \.0) { status, title, color in
                             LodgingActionButton(title: title, color: color) { onAction(status) }
+                        }
+                        if (booking.orderId ?? 0) > 0 {
+                            LodgingActionButton(title: "Написать гостю", color: Brand.accent.opacity(0.15),
+                                                textColor: Brand.accent) { onChat() }
                         }
                     }
                 }
@@ -488,6 +516,17 @@ private struct LodgingBookingCard: View {
         guard LodgingBookingCard.isYmd(from), let opens = LodgingBookingCard.shiftYmd(from, by: -1) else { return nil }
         let today = max(srv, DateFmt.ymdMoscow(Date()))
         return opens > today ? opens : nil
+    }
+
+    /// Предоплата оплачена: по сумме оплачено (≥ предоплаты), иначе по статусу заказа (старый сервер).
+    private static func prepayIsPaid(_ b: LodgingBooking) -> Bool {
+        if let paid = b.paid, let pre = b.prepay, pre > 0, paid >= pre { return true }
+        return b.paymentStatus == "paid"
+    }
+
+    private static func penaltyLine(_ pen: Decimal, paid: Decimal?) -> String {
+        if (paid ?? 0) >= pen { return "Удержание \(Money.rub(pen)) — из оплаченного" }
+        return "Удержание \(Money.rub(pen)) — выставьте гостю"
     }
 
     /// «оплачено N ₽, остаток M ₽, доп. услуги K ₽» — части только при наличии поля.
@@ -542,7 +581,12 @@ private struct LodgingBookingCard: View {
         // своему времени (DateFmt.ymdMoscow — тот же приём, что в продажах
         // кассы). У телефона в другом поясе кнопка появлялась бы на сутки
         // раньше или позже сервера.
-        let today = DateFmt.ymdMoscow(Date())
+        // Круг Г: «сегодня» — по городу объекта (today.date сервера); нет его (старый сервер) — Москва.
+        // В сомнении кнопку не прячем: решает сервер, его текст покажем.
+        let today: String = {
+            if let srv = serverToday, LodgingBookingCard.isYmd(srv) { return srv }
+            return DateFmt.ymdMoscow(Date())
+        }()
         let from = String((booking.dateFrom ?? "").prefix(10))
         // Права ровно те, что проверяет сервер: отмена и незаезд — «Отмена
         // заказов», остальные переходы — «Смена статуса». Иначе сотрудник жал
@@ -592,15 +636,24 @@ private struct LodgingNoteSheet: View {
     @State private var sending = false
     @State private var sendError: String?
 
+    /// Круг Г: приложение деньги не возвращает — если по брони есть оплата, напоминаем вернуть гостю самим.
+    private var footerText: String {
+        let paid = target.booking.paid ?? 0
+        if target.status == "no_show" {
+            let base = "Незаезд: сервер посчитает удержание по правилам объекта."
+            return paid > 0 ? "\(base) Оплачено \(Money.rub(paid)) — остаток верните гостю сами." : base
+        }
+        let base = "Отмена объектом — без удержания с гостя."
+        return paid > 0 ? "\(base) Оплачено \(Money.rub(paid)) — верните гостю эту сумму сами: деньги автоматически не вернутся." : base
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     TextField("Причина (её увидит гость)", text: $note, axis: .vertical).lineLimit(2...5)
                 } footer: {
-                    Text(target.status == "no_show"
-                         ? "Незаезд: сервер посчитает удержание по правилам объекта и вернёт остаток гостю."
-                         : "Отмена объектом — без удержания с гостя: оплаченное вернётся ему полностью.")
+                    Text(footerText)
                 }
                 Section {
                     if let e = sendError {

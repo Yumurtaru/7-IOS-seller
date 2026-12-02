@@ -341,6 +341,8 @@ struct LodgingBooking: Decodable, Identifiable, Hashable {
     @LenientDecimal var paid: Decimal?
     @LenientDecimal var due: Decimal?
     @LenientDecimal var folioDue: Decimal?
+    /// Круг Г: удержание за позднюю отмену/незаезд (b.penalty_amount, "3000.00" строкой). Старый сервер — nil.
+    @LenientDecimal var penaltyAmount: Decimal?
     let status: String?
     let statusLabel: String?
     let guestName: String?
@@ -363,6 +365,7 @@ struct LodgingBooking: Decodable, Identifiable, Hashable {
         case touristTax = "tourist_tax"
         case paid, due
         case folioDue = "folio_due"
+        case penaltyAmount = "penalty_amount"
         case statusLabel = "status_label"
         case guestName = "guest_name"
         case guestPhone = "guest_phone"

@@ -9,8 +9,10 @@ import UIKit
 enum OrderAlertPrefs {
     static let repeatRingKey = "orders_repeat_ring"
     static let keepScreenOnKey = "orders_keep_screen_on"
-    /// Повторять сигнал раз в минуту, пока есть непринятые заказы (по умолчанию — да).
-    static var repeatRing: Bool { UserDefaults.standard.object(forKey: repeatRingKey) as? Bool ?? true }
+    /// Повторять сигнал раз в минуту, пока есть непринятые заказы (по умолчанию — да;
+    /// у жилья — нет: брони ждут часами и остаются «новыми» до заселения, как на Android).
+    static var defaultRepeatRing: Bool { OrderStatuses.shopType != "lodging" }
+    static var repeatRing: Bool { UserDefaults.standard.object(forKey: repeatRingKey) as? Bool ?? defaultRepeatRing }
     /// Не гасить экран, пока открыта вкладка «Заказы» (по умолчанию — нет).
     static var keepScreenOn: Bool { UserDefaults.standard.object(forKey: keepScreenOnKey) as? Bool ?? false }
 }

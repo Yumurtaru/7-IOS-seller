@@ -12,7 +12,7 @@ import Foundation
 
 enum MarkingLogic {
     /// Длиннее кода маркировки с криптоподписью не бывает; больше — мусор.
-    static let maxRawLength = 200
+    static let maxRawLength = 300
     /// Сколько проверенных кодов держим в списке экрана (как кабинет).
     static let keepChecked = 300
 
@@ -21,7 +21,7 @@ enum MarkingLogic {
     /// Код маркировки из чтения DataMatrix: без пробелов по краям, без префикса символики
     /// («]d2», «]C1», «]Q3») и без ведущего GS (так некоторые камеры передают FNC1).
     /// Разделители GS ВНУТРИ кода сохраняются. nil — это не код маркировки GS1
-    /// (не печатные ASCII или длина вне 18–74), чтение игнорируем и сканируем дальше.
+    /// (не печатные ASCII или длина вне 18–300), чтение игнорируем и сканируем дальше.
     static func scanCode(_ raw: String) -> String? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         s = stripSymbologyPrefix(s)
@@ -43,12 +43,12 @@ enum MarkingLogic {
         return String(out)
     }
 
-    /// Правдоподобный код: печатные ASCII (проверено выше) и длина 18–74, как Crpt::cisPlausible.
+    /// Правдоподобный код: печатные ASCII (проверено выше) и длина 18–300: сервер сначала отрезает криптохвост (normalizeCis), и только потом проверяет 18–74 (cisPlausible), поэтому полный код с хвостом длиннее 74.
     /// Разбор («01»+GTIN+«21», криптохвост) — на сервере: код пачки сигарет (29 знаков, начало с GTIN)
     /// и иные форматы не отбрасываем.
     static func isMarking(_ plain: String) -> Bool {
         let n = plain.utf8.count
-        return n >= 18 && n <= 74
+        return n >= 18 && n <= 300
     }
 
     /// Префикс символики AIM: «]» + буква + цифра в начале.

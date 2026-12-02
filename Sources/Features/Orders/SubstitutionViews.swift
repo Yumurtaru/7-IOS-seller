@@ -92,6 +92,11 @@ struct SubstitutionItemRow: View {
         default:
             EmptyView()
         }
+        // Круг Г: заказ оплачен, позиция заменена дешевле/убрана — разницу вернуть покупателю.
+        if let due = s.refundDue, due > 0 {
+            Text("Вернуть покупателю \(Money.rub(due))")
+                .font(.footnote.weight(.bold)).foregroundColor(Brand.red)
+        }
         if s.needsCall == true {
             Text("Клиент просил позвонить").font(.footnote.weight(.bold)).foregroundColor(Brand.red)
             if let phone = clientPhone, !phone.isEmpty,

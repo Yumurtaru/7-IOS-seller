@@ -97,6 +97,15 @@ struct MoreView: View {
                 } else if pushSection == "marking_kegs" {
                     // Push кег (подтвердить кегу на кране, срок кеги) — вкладка «Кеги и краны».
                     MarkingView(startTab: 1)
+                } else if pushSection == "loss" {
+                    // Круг Г: недельная сводка потерь (audit + action=loss_digest).
+                    LossControlView()
+                } else if pushSection == "loyalty" {
+                    // Круг Г: push loyalty_missed.
+                    LoyaltyView()
+                } else if pushSection == "couriers" {
+                    // Круг Г: handover_rejected — «Курьеры» заведения (сдача наличных).
+                    CouriersView()
                 }
             }
             // А78: пункт «Курьеры Yumurta» — после ответа сервера, для каждой организации.
@@ -194,6 +203,10 @@ struct MoreView: View {
         case "edo": return hasGoods && session.can("warehouse")
         // Круг В, п. 8: «Честный ЗНАК» — как у пункта меню (склад, право «Склад»).
         case "marking", "marking_kegs": return hasGoods && session.can("warehouse")
+        // Круг Г: как у пунктов меню «Контроль потерь» (безопасность), «Программа лояльности» (клиенты), «Курьеры».
+        case "loss": return session.can("security")
+        case "loyalty": return session.can("customers")
+        case "couriers": return hasGoods && session.can("couriers")
         default: return false
         }
     }

@@ -75,6 +75,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// Возврат в приложение: перечитываем разрешение (могли включить в «Настройках»).
     func applicationDidBecomeActive(_ application: UIApplication) {
         PushManager.shared.refreshAuthorizationStatus()
+        PushManager.shared.retryPendingUnbind()   // круг Г: отвязка токена после выхода без сети
     }
 
     /// APNs-токен → hex-строка → на бэкенд.

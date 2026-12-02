@@ -197,12 +197,15 @@ final class Session: ObservableObject {
         default: break
         }
         isLoggedIn = true
+        PushManager.shared.clearPendingUnbind()   // токен снова за вошедшим
         DeepLinkRouter.shared.flushPending()   // тап по push до входа — только тому же пользователю
         Task { await bootstrap() }
         let pendingUnregister = pushUnregister
         pushUnregister = nil
+        let pendingUnbind = PushManager.shared.pendingUnbindTask   // круг Г: отвязка после выхода без сети
         Task {
             await pendingUnregister?.value   // П-28.6: сначала дойдёт unregister, потом регистрация
+            await pendingUnbind?.value
             await PushManager.shared.registerIfPossible()
         }
     }
@@ -219,6 +222,8 @@ final class Session: ObservableObject {
         accountEpoch += 1   // bootstrap/switch-shop в пути не запишут данные вышедшего
         if serverLogout { Task { await API.shared.logout(accessToken: tok, pushToken: push, refreshToken: rt) } }
         Keychain.clearAll()
+        // Круг Г: выход без сети оставлял токен за прежним аккаунтом — запоминаем и досылаем отвязку.
+        PushManager.shared.markPendingUnbind(push, send: serverLogout)   // при serverLogout=false отвязку уже ведёт pushUnregister
         API.clearCookies()
         API.clearTempFiles()
         UserDefaults.standard.removeObject(forKey: "seller_user")

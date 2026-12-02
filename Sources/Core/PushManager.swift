@@ -15,6 +15,10 @@ final class PushManager: ObservableObject {
     /// Сырой device-токен APNs в hex (64 символа), его ждёт core/Push.php::apns.
     @Published private(set) var deviceToken: String?
 
+    /// Круг Г: идущая отвязка токена после выхода (одна за раз). Вход ждёт её конца перед регистрацией,
+    /// иначе поздний unregister выключил бы токен новому входу. Трогают только с главного потока.
+    var pendingUnbindTask: Task<Void, Never>?
+
     /// Текст ошибки, из-за которой push не работает. Раньше все три возможные
     /// причины (Apple не выдал токен, сервер не принял токен, отправка не дошла)
     /// молча проглатывались, и снаружи это выглядело одинаково — «не приходит».
@@ -185,6 +189,59 @@ final class PushManager: ObservableObject {
         } catch {
             let text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             return "Проверка не выполнена.\n" + text
+        }
+    }
+}
+
+
+// ── Отложенная отвязка push-токена после выхода (круг Г) ─────────────────────
+// Выход без сети (или приложение уснуло до ответа): токен оставался за прежним
+// аккаунтом, и его уведомления (суммы заказов, тексты клиентов) система показывала
+// на экране блокировки. Запоминаем токен и досылаем POST push/unregister (без входа)
+// при каждом возврате в приложение, пока сервер не ответит 2xx/404. Вход сбрасывает.
+// Как в приложении покупателя (Core/Push.swift).
+extension PushManager {
+    private static let pendingUnbindKey = "push_unbind_pending"
+
+    /// Запомнить токен и сразу попробовать отвязать.
+    /// send: false — отвязку уже ведёт другая цепочка (сессия истекла, Session.pushUnregister): только запоминаем.
+    func markPendingUnbind(_ token: String?, send: Bool = true) {
+        guard let t = token, !t.isEmpty else { return }
+        UserDefaults.standard.set(t, forKey: Self.pendingUnbindKey)
+        if send { retryPendingUnbind() }
+    }
+
+    /// Вошли — отвязка больше не нужна (токен снова принадлежит вошедшему).
+    func clearPendingUnbind() {
+        UserDefaults.standard.removeObject(forKey: Self.pendingUnbindKey)
+    }
+
+    /// Дослать отвязку, пока никто не вошёл. Одновременно идёт только один запрос.
+    func retryPendingUnbind() {
+        guard pendingUnbindTask == nil,
+              Keychain.get(.accessToken) == nil,
+              let t = UserDefaults.standard.string(forKey: Self.pendingUnbindKey), !t.isEmpty,
+              let url = URL(string: API.base + "/api/v1/push/unregister"),
+              let body = try? JSONSerialization.data(withJSONObject: ["token": t]) else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        req.timeoutInterval = 15
+        let key = Self.pendingUnbindKey
+        pendingUnbindTask = Task { @MainActor [weak self] in
+            // Отдельная сессия без cookie: чужих заголовков входа здесь быть не должно.
+            let s = URLSession(configuration: .ephemeral)
+            if let (_, resp) = try? await s.data(for: req) {
+                // 2xx — отвязано; 404 — ручки нет на старом сервере, больше не повторяем.
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if (200..<300).contains(code) || code == 404,
+                   UserDefaults.standard.string(forKey: key) == t {
+                    UserDefaults.standard.removeObject(forKey: key)
+                }
+            }
+            s.finishTasksAndInvalidate()
+            self?.pendingUnbindTask = nil
         }
     }
 }

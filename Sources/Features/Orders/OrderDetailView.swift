@@ -78,8 +78,17 @@ final class OrderDetailViewModel: ObservableObject {
             if status == "accepted" { await NewOrderPoller.shared.tick() }
             return true
         } catch {
-            actionError = error.localizedDescription   // «Недопустимый переход статуса» и т.п.
+            let text = error.localizedDescription   // «Недопустимый переход статуса» и т.п.
             await load()   // статус мог уже смениться — показываем актуальный
+            // Круг Г: ответ на прошлое нажатие потерялся, заказ уже в нужном статусе —
+            // повтор получил 422/409, но действие выполнено: без красной ошибки.
+            if order?.status == status {
+                actionError = nil
+                actionNotice = "Готово"
+                if status == "accepted" { await NewOrderPoller.shared.tick() }
+                return true
+            }
+            actionError = text
             return false
         }
     }
@@ -121,7 +130,7 @@ final class OrderDetailViewModel: ObservableObject {
             // Сервер предупреждает: заказ уже оплачен и сумма уменьшилась —
             // разницу клиенту нужно вернуть отдельно (сама она не вернётся).
             if res.paidWarning == true {
-                actionNotice = "Заказ уже оплачен: разницу нужно вернуть клиенту отдельно (раздел «Возвраты»)."
+                actionNotice = Self.paidEditNotice(before: res.change?.totalBefore, after: res.change?.totalAfter)
             }
             await load()
             return true
@@ -167,6 +176,14 @@ final class OrderDetailViewModel: ObservableObject {
             actionError = error.localizedDescription
         }
         await load()
+    }
+
+    /// Круг Г: текст после правки оплаченного заказа (общий с Android, kG_seller_texts.md п.3).
+    static func paidEditNotice(before: Decimal?, after: Decimal?) -> String {
+        if let b = before, let a = after, b > a {
+            return "Заказ уже оплачен: разницу \(Money.rub(b - a)) верните покупателю отдельно — на кассе или в кабинете ЮKassa."
+        }
+        return "Заказ уже оплачен: разницу верните покупателю отдельно — на кассе или в кабинете ЮKassa."
     }
 
     func cancel(reason: String, cashRefused: Bool = false) async -> Bool {
@@ -319,7 +336,9 @@ struct OrderDetailView: View {
         // Долг по наличным открыт, но курьер денег не брал — вторая кнопка с отметкой.
         .sheet(isPresented: $showCancelDialog) {
             OrderCancelSheet(reason: $cancelReason, cashRefusable: cashRefusable,
-                             busy: vm.isActing, serverError: vm.actionError) { cashRefused in
+                             busy: vm.isActing, serverError: vm.actionError,
+                             paid: vm.order?.paymentStatus == "paid",
+                             paidAmount: vm.order?.total) { cashRefused in
                 submitCancel(cashRefused: cashRefused)
             }
         }
@@ -546,12 +565,16 @@ struct OrderDetailView: View {
         let poolLive = o.poolCall?.call?.isLive == true
         let next = (lodging == nil && Session.shared.can("orders.status"))
             ? OrderStatuses.next(o.status).filter { !(noCourier && $0 == "in_delivery") }
-                .filter { !(poolLive && $0 == "in_delivery") } : []
+                .filter { !(poolLive && $0 == "in_delivery") }
+                .filter { !(poolLive && $0 == "done") } : []   // Круг Г: при живом вызове сервер отвечает 409
         // паритет с Android: «В пути» тоже отменяется, если курьера на заказе нет
         // (не назначали или он вернул заказ) — seller.php, /cancel.
         let noCourierOnRoute = o.status == "in_delivery" && (o.courierId ?? 0) <= 0
+        // Круг Г: «в пути» при живом вызове курьера Yumurta сервер не отменяет (409) — кнопку не показываем.
+        let poolHolds = poolLive && o.status == "in_delivery"
         let cancellable = lodging == nil && (OrderStatuses.canCancel(o.status) || noCourierOnRoute)
-            && Session.shared.can("orders.cancel")
+            && Session.shared.can("orders.cancel") && !poolHolds
+        let poolHint = lodging == nil && poolLive && (o.status == "ready" || o.status == "in_delivery")
         // К-65: ближайший ждущий курс; кнопка, пока заказ не закрыт и есть право.
         // Разбито на шаги: длинная цепочка в одном тернарном выражении — риск таймаута проверки типов в Xcode 26.
         let canServe: Bool = lodging == nil && o.status != "done" && o.status != "cancelled"
@@ -573,6 +596,14 @@ struct OrderDetailView: View {
                         .padding(.top, 2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if poolHint {
+                Text(poolHolds
+                     ? "Сначала снимите курьера: пока он на заказе, «Выполнен» и отмена недоступны."
+                     : "Сначала снимите курьера: пока он на заказе, «Выполнен» недоступен.")
+                    .font(.footnote)
+                    .foregroundColor(Brand.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !next.isEmpty || cancellable || serveNext != nil {
                 VStack(spacing: 8) {
@@ -994,6 +1025,9 @@ struct OrderCancelSheet: View {
     let busy: Bool
     /// Отказ сервера по этой отмене (409/422…) — показываем прямо в листе.
     let serverError: String?
+    /// Круг Г: заказ оплачен (payment_status = paid) и его сумма — отмена деньги не вернёт.
+    var paid: Bool = false
+    var paidAmount: Decimal?
     /// cashRefused: «Отменить: курьер деньги не брал».
     let onConfirm: (Bool) -> Void
 
@@ -1005,9 +1039,24 @@ struct OrderCancelSheet: View {
 
     private var trimmed: String { reason.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    private var paidWarningText: String {
+        if let a = paidAmount, a > 0 {
+            return "Заказ оплачен (\(Money.rub(a))) — деньги покупателю автоматически не вернутся, оформите возврат"
+        }
+        return "Заказ оплачен — деньги покупателю автоматически не вернутся, оформите возврат"
+    }
+
     var body: some View {
         NavigationStack {
             Form {
+                if paid {
+                    Section {
+                        Text(paidWarningText)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundColor(Brand.red)
+                    }
+                    .listRowBackground(Brand.card)
+                }
                 Section {
                     WrapHStack(spacing: 8, lineSpacing: 8) {
                         ForEach(Self.quickReasons, id: \.self) { r in
