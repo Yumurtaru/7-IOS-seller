@@ -136,15 +136,31 @@ final class BuyerChatViewModel: ObservableObject {
             if top > syncedUpTo { syncedUpTo = top }
             if !page.hasMore || top == 0 { break }
         }
+        // Свои сообщения ещё не прочитаны покупателем — перечитываем последнюю страницу и обновляем по id
+        // (отметка «прочитано» приходит только в уже известных сообщениях).
+        if messages.contains(where: { $0.mine && !$0.read }),
+           let page = try? await API.shared.shopChatMessages(threadId: threadId) {
+            if let t = page.thread { thread = t }
+            merge(page.items)
+        }
         await markReadIfNeeded()
     }
 
-    /// Опрос и отправка могут дозапросить одно и то же — берём только то, чего ещё нет.
+    /// Опрос и отправка могут дозапросить одно и то же: известные сообщения обновляем по id
+    /// (например, «прочитано»), новых — добавляем.
     private func merge(_ fresh: [ShopChatMessage]) {
         guard !fresh.isEmpty else { return }
-        let known = Set(messages.map { $0.id })
-        let add = fresh.filter { !known.contains($0.id) }
-        if !add.isEmpty { messages = (messages + add).sorted { $0.id < $1.id } }
+        var byId: [Int: ShopChatMessage] = [:]
+        for m in messages { byId[m.id] = m }
+        var changed = false
+        for m in fresh {
+            if let old = byId[m.id] {
+                if old != m { byId[m.id] = m; changed = true }
+            } else {
+                byId[m.id] = m; changed = true
+            }
+        }
+        if changed { messages = byId.values.sorted { $0.id < $1.id } }
     }
 
     /// Показанные сообщения покупателя отмечаем прочитанными (только пока экран виден).
