@@ -153,7 +153,7 @@ struct PromotionRow: View {
                     .foregroundColor(Brand.text)
                 Spacer()
                 if promo.archived != true {
-                    Toggle("", isOn: Binding(
+                    Toggle(promo.name ?? "Акция", isOn: Binding(
                         get: { promo.isActive == true },
                         set: { _ in Task { await vm.toggle(promo) } }
                     ))

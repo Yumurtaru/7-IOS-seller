@@ -26,11 +26,40 @@ final class AppUpdateCenter: ObservableObject {
     private enum Key {
         static let checkedAt = "app_update_checked_at"
         static let force = "app_update_force"
+        static let lastInfo = "app_update_last_info"
         static let snoozeKey = "app_update_snooze_key"
         static let snoozeAt = "app_update_snooze_at"
     }
 
-    private init() {}
+    /// Последний ответ сервера сохранён: обязательное обновление поднимается сразу при
+    /// запуске, даже если /app-version сейчас не отвечает (связь, 429, таймаут).
+    private init() {
+        if let saved = Self.loadSaved(),
+           AppUpdateLogic.decide(saved, version: AppUpdateCenter.installedVersion) == .force {
+            force = saved
+        }
+    }
+
+    private static func loadSaved() -> AppVersionInfo? {
+        guard let d = UserDefaults.standard.dictionary(forKey: Key.lastInfo) else { return nil }
+        var info = AppVersionInfo()
+        info.latestVersion = (d["latestVersion"] as? String) ?? ""
+        info.latestBuild = (d["latestBuild"] as? Int) ?? 0
+        info.minVersion = (d["minVersion"] as? String) ?? ""
+        info.minBuild = (d["minBuild"] as? Int) ?? 0
+        info.message = (d["message"] as? String) ?? ""
+        info.storeUrl = (d["storeUrl"] as? String) ?? ""
+        return info
+    }
+
+    private static func save(_ info: AppVersionInfo) {
+        let d: [String: Any] = [
+            "latestVersion": info.latestVersion, "latestBuild": info.latestBuild,
+            "minVersion": info.minVersion, "minBuild": info.minBuild,
+            "message": info.message, "storeUrl": info.storeUrl
+        ]
+        UserDefaults.standard.set(d, forKey: Key.lastInfo)
+    }
 
     /// Установленная версия (CFBundleShortVersionString).
     nonisolated static var installedVersion: String {
@@ -55,6 +84,7 @@ final class AppUpdateCenter: ObservableObject {
         let decision = AppUpdateLogic.decide(info, version: AppUpdateCenter.installedVersion)
         d.set(now, forKey: Key.checkedAt)
         d.set(decision == .force, forKey: Key.force)
+        Self.save(info)
         force = decision == .force ? info : nil
         let snoozed = AppUpdateLogic.isSnoozed(key: AppUpdateLogic.softKey(info), snoozedKey: d.string(forKey: Key.snoozeKey),
                                                snoozedAt: d.double(forKey: Key.snoozeAt), now: now)

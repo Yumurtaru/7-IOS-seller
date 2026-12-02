@@ -53,6 +53,27 @@ enum LodgingFormat {
         return c
     }()
 
+    /// «Сегодня» сервера (город объекта, today.date брони), день телефона в момент ответа и магазин.
+    @MainActor private static var serverToday: (ymd: String, phoneYmd: String, shopId: Int)?
+
+    /// Запомнить today.date из ответа списка броней. Не дата — ничего не меняем.
+    @MainActor static func noteServerToday(_ ymd: String?, now: Date = Date()) {
+        guard let s = ymd, s.count >= 10 else { return }
+        let day = String(s.prefix(10))
+        let p = day.split(separator: "-")
+        guard p.count == 3, Int(p[0]) != nil, Int(p[1]) != nil, Int(p[2]) != nil else { return }
+        serverToday = (day, iso(now), Session.shared.activeShopId ?? 0)
+    }
+
+    /// «Сегодня» как «yyyy-MM-dd» для проверки «прошедшие дни»: день города объекта по последнему
+    /// ответу сервера; если у телефона с тех пор сменился день — не раньше дня телефона;
+    /// нет ответа или он от другого магазина — по поясу телефона.
+    @MainActor static func todayYmd(_ now: Date = Date()) -> String {
+        let phone = iso(now)
+        guard let st = serverToday, st.shopId == (Session.shared.activeShopId ?? 0) else { return phone }
+        return st.phoneYmd == phone ? st.ymd : max(st.ymd, phone)
+    }
+
     /// «2026-09-28» → «28.09».
     static func dayMonth(_ iso: String?) -> String {
         guard let s = iso, s.count >= 10 else { return iso ?? "—" }

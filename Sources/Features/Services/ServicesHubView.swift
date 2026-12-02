@@ -254,7 +254,7 @@ struct ServicesListView: View {
                     // Своя кнопка строки: без .borderless касание по тумблеру открывало бы форму.
                     .buttonStyle(.borderless)
                     // Паритет с Android: включить/выключить услугу прямо в списке.
-                    Toggle("Активна", isOn: Binding(
+                    Toggle(service.name ?? "Услуга", isOn: Binding(
                         get: { service.isActive == true },
                         set: { on in Task { await vm.setActive(service, active: on) } }
                     ))
@@ -304,7 +304,7 @@ struct ServicesListView: View {
                     .padding(.vertical, 13)
             }
             .background(Brand.accent)
-            .foregroundColor(.white)
+            .foregroundColor(Brand.onFill)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .padding(16)
         }

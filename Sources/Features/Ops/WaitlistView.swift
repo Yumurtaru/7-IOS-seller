@@ -398,7 +398,7 @@ struct ReservationsView: View {
             if vm.otherPending > 0 { otherPendingBar }
             if let e = vm.error { InlineErrorBar(message: e) }
             else if let n = vm.notice {
-                Text(n).font(.footnote.weight(.semibold)).foregroundColor(.white)
+                Text(n).font(.footnote.weight(.semibold)).foregroundColor(Brand.onFill)
                     .frame(maxWidth: .infinity).padding(.vertical, 6).background(Brand.green)
             }
             List {

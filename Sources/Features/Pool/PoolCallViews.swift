@@ -1641,7 +1641,7 @@ struct PoolOrderBlock: View {
                         }
                         .buttonStyle(.borderless)
                         .background(Brand.accent)
-                        .foregroundColor(.white)
+                        .foregroundColor(Brand.onFill)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                 }

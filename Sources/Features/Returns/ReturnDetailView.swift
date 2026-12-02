@@ -254,7 +254,7 @@ struct ReturnDetailView: View {
                         .padding(.vertical, 13)
                 }
                 .background(Brand.green)
-                .foregroundColor(.white)
+                .foregroundColor(Brand.onFill)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
 
                 Button {
@@ -292,7 +292,7 @@ struct ReturnDetailView: View {
                         .padding(.vertical, 13)
                 }
                 .background(Brand.green)
-                .foregroundColor(.white)
+                .foregroundColor(Brand.onFill)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .disabled(vm.isActing)
             }

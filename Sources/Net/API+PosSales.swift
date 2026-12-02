@@ -10,8 +10,12 @@ import Foundation
 
 extension API {
 
-    private func posQuery(from: String?, to: String?, paid: String?) -> [String: String] {
+    /// period (today | 7days | 30days) — сервер считает дни по календарю города заведения (А1218).
+    /// from/to шлём вместе с ним: сервер с period их игнорирует, а старый сервер без period
+    /// возьмёт даты, как раньше.
+    private func posQuery(from: String?, to: String?, paid: String?, period: String? = nil) -> [String: String] {
         var q: [String: String] = [:]
+        if let period, !period.isEmpty { q["period"] = period }
         if let from, !from.isEmpty { q["from"] = from }
         if let to, !to.isEmpty { q["to"] = to }
         if let paid, !paid.isEmpty { q["paid"] = paid }
@@ -20,8 +24,9 @@ extension API {
 
     /// Срез: сводка (чеки, выручка, средний чек, нал/карта) + продажи по позициям.
     func posSales(from: String? = nil, to: String? = nil, paid: String? = nil,
-                  q: String? = nil, sort: String? = nil, page: Int = 1) async throws -> PosSalesResponse {
-        var query = posQuery(from: from, to: to, paid: paid)
+                  q: String? = nil, sort: String? = nil, page: Int = 1,
+                  period: String? = nil) async throws -> PosSalesResponse {
+        var query = posQuery(from: from, to: to, paid: paid, period: period)
         if page > 1 { query["page"] = String(page) }
         if let q, let tt = SearchText.serverQuery(q) { query["q"] = tt }
         if let sort, !sort.isEmpty { query["sort"] = sort }
@@ -32,8 +37,9 @@ extension API {
     }
 
     /// Лента чеков, по 30 на страницу.
-    func posReceipts(page: Int = 1, from: String? = nil, to: String? = nil, paid: String? = nil) async throws -> PosReceiptsPage {
-        var query = posQuery(from: from, to: to, paid: paid)
+    func posReceipts(page: Int = 1, from: String? = nil, to: String? = nil, paid: String? = nil,
+                     period: String? = nil) async throws -> PosReceiptsPage {
+        var query = posQuery(from: from, to: to, paid: paid, period: period)
         query["page"] = String(page)
         return try await get("api/seller/pos-sales/receipts", query: query, as: PosReceiptsPage.self)
     }

@@ -75,6 +75,7 @@ final class LodgingBookingsViewModel: ObservableObject {
             guard !Task.isCancelled, asked == status, my == gen else { return }
             let fresh = Self.unique(resp.items ?? [])
             today = resp.today   // «сегодня» — только с первой страницы
+            LodgingFormat.noteServerToday(resp.today?.date)
             if quiet && items.count > Self.pageSize {
                 // Догружено больше одной страницы: свежая первая страница сверху, остальное — без дублей.
                 // Без dropFirst: новая бронь сдвигает старые, и бронь с края первой страницы иначе пропадала.
@@ -244,7 +245,7 @@ struct LodgingBookingsView: View {
                 if let err = vm.error { InlineErrorBar(message: err) }
                 if let ok = vm.info {
                     Text(ok).font(.footnote.weight(.semibold))
-                        .foregroundColor(.white)
+                        .foregroundColor(Brand.onFill)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                         .background(Brand.green)
@@ -514,7 +515,7 @@ private struct LodgingBookingCard: View {
         guard let srv = serverToday, LodgingBookingCard.isYmd(srv) else { return nil }
         let from = String((booking.dateFrom ?? "").prefix(10))
         guard LodgingBookingCard.isYmd(from), let opens = LodgingBookingCard.shiftYmd(from, by: -1) else { return nil }
-        let today = max(srv, DateFmt.ymdMoscow(Date()))
+        let today = max(srv, LodgingFormat.todayYmd())
         return opens > today ? opens : nil
     }
 
@@ -585,7 +586,7 @@ private struct LodgingBookingCard: View {
         // В сомнении кнопку не прячем: решает сервер, его текст покажем.
         let today: String = {
             if let srv = serverToday, LodgingBookingCard.isYmd(srv) { return srv }
-            return DateFmt.ymdMoscow(Date())
+            return LodgingFormat.todayYmd()
         }()
         let from = String((booking.dateFrom ?? "").prefix(10))
         // Права ровно те, что проверяет сервер: отмена и незаезд — «Отмена
@@ -852,7 +853,7 @@ private struct LodgingCounterBookingSheet: View {
     /// западнее Москвы поздним вечером выбранное «сегодня» уходило вчерашним
     /// числом и получался отказ «Эти даты уже прошли».
     private var datesInPast: Bool {
-        LodgingFormat.iso(from) < DateFmt.ymdMoscow(Date())
+        LodgingFormat.iso(from) < LodgingFormat.todayYmd()
     }
 
     /// Самый ранний выезд — начало следующего за заездом дня (сервер требует

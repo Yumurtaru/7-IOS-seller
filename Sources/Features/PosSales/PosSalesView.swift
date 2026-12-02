@@ -4,9 +4,9 @@ import SwiftUI
 //  Продажи с кассы — раздел, которого в приложении не было совсем.
 //
 //  Два взгляда на один срез: «Позиции» (что продаётся) и «Чеки» (лента с
-//  разворотом до состава). Период — быстрые кнопки, они же превращаются в
-//  from/to сервера: серверный фильтр принимает только даты, никакого
-//  «period=month» там нет.
+//  разворотом до состава). Период — быстрые кнопки: шлём period=today|7days|30days
+//  (сервер считает дни по календарю города заведения) и запасные from/to для
+//  сервера без period.
 //
 //  Срез строится по orders.source = 'pos'. На базе без этой колонки сервер
 //  отвечает 422 с понятным текстом — показываем его как есть, а не «ошибка».
@@ -27,7 +27,17 @@ enum PosPeriod: String, CaseIterable, Identifiable {
         }
     }
 
-    /// (from, to) в формате сервера. nil = без ограничения.
+    /// period сервера: он считает «сегодня» по календарю города заведения. nil = без периода.
+    var serverPeriod: String? {
+        switch self {
+        case .today: return "today"
+        case .week:  return "7days"
+        case .month: return "30days"
+        case .all:   return nil
+        }
+    }
+
+    /// (from, to) в формате сервера — запасной вариант для сервера без period. nil = без ограничения.
     var range: (String?, String?) {
         let cal = Calendar.current
         let now = Date()
@@ -98,7 +108,8 @@ final class PosSalesViewModel: ObservableObject {
         do {
             let q = query
             let res = try await API.shared.posSales(from: from, to: to, paid: paid,
-                                                    q: q.isEmpty ? nil : q, sort: sort)
+                                                    q: q.isEmpty ? nil : q, sort: sort,
+                                                    period: period.serverPeriod)
             guard gen == itemsGen else { return }
             itemsQuery = q
             itemsFailed = false
@@ -137,7 +148,8 @@ final class PosSalesViewModel: ObservableObject {
         let (from, to) = period.range
         do {
             let res = try await API.shared.posSales(from: from, to: to, paid: paid,
-                                                    q: itemsQuery.isEmpty ? nil : itemsQuery, sort: sort, page: next)
+                                                    q: itemsQuery.isEmpty ? nil : itemsQuery, sort: sort, page: next,
+                                                    period: period.serverPeriod)
             guard gen == itemsGen else { return }
             let known = Set(items.map(\.id))
             items += (res.items ?? []).filter { !known.contains($0.id) }
@@ -154,7 +166,8 @@ final class PosSalesViewModel: ObservableObject {
         let target = reset ? 1 : page + 1
         let (from, to) = period.range
         do {
-            let res = try await API.shared.posReceipts(page: target, from: from, to: to, paid: paid)
+            let res = try await API.shared.posReceipts(page: target, from: from, to: to, paid: paid,
+                                                        period: period.serverPeriod)
             guard gen == receiptsGen else { return }
             let batch = res.items ?? []
             if reset {

@@ -107,6 +107,7 @@ struct ShopQRView: View {
                     Button {
                         UIPasteboard.general.string = url
                         linkCopied = true
+                        A11y.announce("Скопировано")
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { linkCopied = false }
                     } label: {
                         Label(linkCopied ? "Скопировано" : "Скопировать ссылку на витрину",

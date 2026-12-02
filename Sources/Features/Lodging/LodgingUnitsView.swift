@@ -317,7 +317,7 @@ struct LodgingUnitsView: View {
                         .foregroundColor(Brand.text)
                 }
                 Spacer()
-                Toggle("", isOn: Binding(
+                Toggle(unit.unitTitle, isOn: Binding(
                     get: { (unit.isActive ?? 0) == 1 },
                     set: { v in Task { await vm.setActive(unit, v) } }
                 ))

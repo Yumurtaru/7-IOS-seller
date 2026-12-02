@@ -622,7 +622,7 @@ struct OrderDetailView: View {
                                 .padding(.vertical, 13)
                         }
                         .background(Brand.accent)
-                        .foregroundColor(.white)
+                        .foregroundColor(Brand.onFill)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .disabled(vm.isActing)
                     }
@@ -636,7 +636,7 @@ struct OrderDetailView: View {
                                 .padding(.vertical, 13)
                         }
                         .background(status == "done" ? Brand.green : Brand.accent)
-                        .foregroundColor(.white)
+                        .foregroundColor(Brand.onFill)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .disabled(vm.isActing)
                     }

@@ -198,7 +198,7 @@ struct LoginView: View {
                         .padding(.vertical, 14)
                     }
                     .background(Brand.accent)
-                    .foregroundColor(.white)
+                    .foregroundColor(Brand.onFill)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .disabled(vm.isLoading)
                 }
@@ -232,6 +232,12 @@ struct LoginView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        .onChange(of: vm.error) { text in
+            if let text, !text.isEmpty { A11y.announce(text) }
+        }
+        .onChange(of: session.signOutNotice) { text in
+            if let text, !text.isEmpty { A11y.announce(text) }
+        }
         .background(Brand.bg.ignoresSafeArea())
     }
 }

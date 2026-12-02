@@ -284,7 +284,7 @@ struct PoolView: View {
                     }
                     .buttonStyle(.borderless)
                     .background(Brand.accent)
-                    .foregroundColor(.white)
+                    .foregroundColor(Brand.onFill)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
                 if callsVM.calls.isEmpty, callsVM.state == .loaded {
@@ -968,7 +968,7 @@ struct PoolQrPanel: View {
                     }
                     .buttonStyle(.borderless)
                     .background(Brand.accent)
-                    .foregroundColor(.white)
+                    .foregroundColor(Brand.onFill)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     if image != nil {
                         Button(role: .destructive) {

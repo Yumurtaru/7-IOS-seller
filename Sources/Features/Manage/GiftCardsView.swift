@@ -217,6 +217,7 @@ private struct GiftCardRow: View {
                     Button {
                         copyGiftCode(code)
                         copied = true
+                        A11y.announce("Скопировано")
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                     } label: {
                         Image(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc")

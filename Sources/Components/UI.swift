@@ -71,6 +71,13 @@ struct EmptyState: View {
     }
 }
 
+/// Голосовое объявление для VoiceOver (ошибка входа, «Скопировано»).
+enum A11y {
+    static func announce(_ text: String) {
+        UIAccessibility.post(notification: .announcement, argument: text)
+    }
+}
+
 /// Чип-фильтр.
 struct FilterChip: View {
     let title: String
@@ -86,17 +93,18 @@ struct FilterChip: View {
                     Text("\(badge)")
                         .font(.caption2.weight(.bold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(selected ? Color.white.opacity(0.25) : Brand.accent)
-                        .foregroundColor(.white)
+                        .background(selected ? Color.black.opacity(0.18) : Brand.accent)
+                        .foregroundColor(Brand.onFill)
                         .clipShape(Capsule())
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
             .background(selected ? Brand.accent : Brand.chip)
-            .foregroundColor(selected ? .white : Brand.text)
+            .foregroundColor(selected ? Brand.onFill : Brand.text)
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

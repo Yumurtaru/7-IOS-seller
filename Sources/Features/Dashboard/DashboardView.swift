@@ -20,6 +20,18 @@ final class DashboardViewModel: ObservableObject {
     /// Когда начали последнюю загрузку (см. reloadForNewOrders).
     private var lastLoadStart = Date.distantPast
 
+    /// Когда и для какого магазина/периода последний раз пришёл ответ.
+    private var lastOkAt = Date.distantPast
+    private var lastOkKey = ""
+
+    /// Повторный вход на «Сводку» в пределах 60 с с теми же магазином и периодом не перечитывает.
+    /// Новый заказ, возврат из фона и «потянуть вниз» обновляют как раньше.
+    func loadIfStale() async {
+        let key = "\(Session.shared.activeShopId ?? 0)|\(period)"
+        if data != nil, key == lastOkKey, Date().timeIntervalSince(lastOkAt) < 60 { return }
+        await load()
+    }
+
     func load() async {
         lastLoadStart = Date()
         loadGen += 1
@@ -30,6 +42,8 @@ final class DashboardViewModel: ObservableObject {
             guard myGen == loadGen else { return }
             data = fresh
             state = .loaded
+            lastOkAt = Date()
+            lastOkKey = "\(Session.shared.activeShopId ?? 0)|\(period)"
         } catch is CancellationError {
             if myGen == loadGen && state == .loading { state = .idle }   // отмена: спиннер не должен висеть
         } catch {
@@ -188,7 +202,7 @@ struct DashboardView: View {
             .listState(vm.state, isEmpty: vm.data == nil,
                        emptyIcon: "chart.bar", emptyTitle: "Нет данных",
                        retry: { Task { await vm.load() } })
-            .task { await vm.load() }
+            .task { await vm.loadIfStale() }
             // Открыли дашборд — перечитываем, не выключили ли помощника.
             .task { await AssistantFeature.shared.refresh(shopId: session.activeShopId, force: true) }
             // А82: не чаще раза в 5 минут (см. SalesDashboardModel.load).

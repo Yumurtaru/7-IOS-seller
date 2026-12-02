@@ -185,7 +185,7 @@ struct MastersView: View {
                     .padding(.vertical, 13)
             }
             .background(Brand.accent)
-            .foregroundColor(.white)
+            .foregroundColor(Brand.onFill)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .padding(16)
         }

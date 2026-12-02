@@ -29,4 +29,6 @@ enum Brand {
     static let chip   = dyn(0xE6E6EB, 0x2A2A2E)
     static let green  = Color(red: 0.20, green: 0.78, blue: 0.45)
     static let red    = Color(red: 1.0, green: 0.231, blue: 0.188)  // #FF3B30
+    /// Текст на заливках accent/green: белый на них 2,2–3,6:1, тёмный — 5,4–8,8:1 (WCAG AA). Заливки не менялись.
+    static let onFill = Color(red: 0.102, green: 0.039, blue: 0.0)   // #1A0A00
 }

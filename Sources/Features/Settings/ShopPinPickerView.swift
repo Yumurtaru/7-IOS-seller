@@ -109,6 +109,7 @@ enum ShopPinCity {
         var req = URLRequest(url: url)
         req.timeoutInterval = 10
         req.cachePolicy = .reloadIgnoringLocalCacheData
+        ClientHeaders.apply(&req)
         guard let res = try? await URLSession.shared.data(for: req),
               (res.1 as? HTTPURLResponse)?.statusCode == 200,
               let env = try? JSONDecoder().decode(MapEnv.self, from: res.0), env.success != false,

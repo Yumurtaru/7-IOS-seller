@@ -346,6 +346,7 @@ actor TokenRefresher {
             req.httpMethod = "POST"
             req.timeoutInterval = 20
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            ClientHeaders.apply(&req)
             req.httpBody = try? JSONSerialization.data(withJSONObject: ["refresh_token": refresh])
             guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return .transient }
             let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -422,6 +423,7 @@ final class API {
         cfg.timeoutIntervalForResource = 60
         cfg.waitsForConnectivity = true
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.httpAdditionalHeaders = ClientHeaders.all
         cfg.urlCache = nil   // ответы API (персональные данные) не пишутся на диск; картинки — в общем URLCache.shared
         return URLSession(configuration: cfg)
     }()
@@ -434,6 +436,7 @@ final class API {
         cfg.timeoutIntervalForResource = 1800
         cfg.waitsForConnectivity = false
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.httpAdditionalHeaders = ClientHeaders.all
         cfg.urlCache = nil   // ответы API (персональные данные) не пишутся на диск; картинки — в общем URLCache.shared
         return URLSession(configuration: cfg)
     }()
@@ -448,6 +451,7 @@ final class API {
         cfg.timeoutIntervalForResource = 300
         cfg.waitsForConnectivity = false
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.httpAdditionalHeaders = ClientHeaders.all
         cfg.urlCache = nil   // ответы API (персональные данные) не пишутся на диск; картинки — в общем URLCache.shared
         return URLSession(configuration: cfg)
     }()
@@ -977,6 +981,7 @@ final class API {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        ClientHeaders.apply(&req)
         if let t = accessToken, !t.isEmpty { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
         var body: [String: String] = [:]
         if let p = pushToken, !p.isEmpty { body["push_token"] = p }
@@ -1019,6 +1024,7 @@ final class API {
         req.timeoutInterval = 15
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["token": token])
+        ClientHeaders.apply(&req)
         // Общая сессия без ожидания связи: без сети запрос сразу кончается, и
         // регистрация при следующем входе (она ждёт этот запрос) не задерживается.
         _ = try? await URLSession.shared.data(for: req)
@@ -1046,6 +1052,7 @@ final class API {
         req.timeoutInterval = 15
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        ClientHeaders.apply(&req)
         if let t = Keychain.get(.accessToken), !t.isEmpty {
             req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization")
         }

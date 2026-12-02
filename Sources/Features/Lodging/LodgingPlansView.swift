@@ -108,7 +108,7 @@ struct LodgingPlansView: View {
                             Text(plan.name ?? "Тариф")
                                 .font(.subheadline.weight(.semibold)).foregroundColor(Brand.text)
                             Spacer()
-                            Toggle("", isOn: Binding(
+                            Toggle(plan.name ?? "Тариф", isOn: Binding(
                                 get: { (plan.isActive ?? 1) == 1 },
                                 set: { v in Task { await vm.setActive(plan, v) } }
                             ))

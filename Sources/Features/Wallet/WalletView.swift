@@ -463,7 +463,7 @@ struct WalletView: View {
                             .padding(.vertical, 12)
                     }
                     .background(Brand.accent)
-                    .foregroundColor(.white)
+                    .foregroundColor(Brand.onFill)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
             }
@@ -793,6 +793,7 @@ struct RequisitesSheet: View {
         Button {
             UIPasteboard.general.string = value
             copiedLabel = label
+            A11y.announce("Скопировано")
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if copiedLabel == label { copiedLabel = nil } }
         } label: {
             HStack {

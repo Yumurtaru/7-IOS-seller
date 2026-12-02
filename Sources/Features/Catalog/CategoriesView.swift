@@ -329,7 +329,7 @@ struct CategoriesView: View {
             .accessibilityAddTraits(.isButton)
             if row.depth == 0 {
                 Button { sheet = .create(parent: c.categoryId) } label: {
-                    Image(systemName: "folder.badge.plus").frame(width: 32, height: 32)
+                    Image(systemName: "folder.badge.plus").frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .tint(Brand.accent)
                 .disabled(vm.busy)
@@ -339,7 +339,8 @@ struct CategoriesView: View {
                 Task { await vm.toggle(c) }
             } label: {
                 Image(systemName: c.isActive == false ? "eye.slash" : "eye")
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .tint(c.isActive == false ? Brand.muted : Brand.green)
             .disabled(vm.busy)
@@ -377,18 +378,18 @@ struct CategoriesView: View {
 
     /// Сдвиг на одну позицию среди соседей того же уровня.
     private func moveButtons(_ row: CategoryTreeRow) -> some View {
-        VStack(spacing: 2) {
+        HStack(spacing: 0) {
             Button {
                 Task { await vm.move(row, up: true) }
             } label: {
-                Image(systemName: "chevron.up").frame(width: 32, height: 22)
+                Image(systemName: "chevron.up").frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .disabled(row.isFirst || vm.busy)
             .accessibilityLabel("Выше")
             Button {
                 Task { await vm.move(row, up: false) }
             } label: {
-                Image(systemName: "chevron.down").frame(width: 32, height: 22)
+                Image(systemName: "chevron.down").frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .disabled(row.isLast || vm.busy)
             .accessibilityLabel("Ниже")

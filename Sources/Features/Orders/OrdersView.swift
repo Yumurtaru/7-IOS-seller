@@ -119,11 +119,29 @@ final class OrdersViewModel: ObservableObject {
     /// Сколько строк пришло первой страницей — чтобы при мягком обновлении
     /// заменить именно её, а догруженные страницы оставить.
     private var firstPageCount = 0
+    private var keepReloadRunning = false
+    private var reloadPending = false
+    /// Сколько страниц перечитывать за раз: дальше — хвост как был (лимит запросов хостинга).
+    private static let maxRefreshPages = 5
 
     /// keepPages: обновить первую страницу, не выбрасывая догруженные.
     /// Раньше возврат из заказа (.task срабатывает снова) и смена статуса
     /// откатывали список к 20 строкам — прокрутка прыгала.
     func reload(keepPages: Bool = false) async {
+        // Мягкое перечитывание уже идёт — повторный вызов (push + возврат из фона + новый заказ
+        // приходят подряд) не плодит новые серии запросов; как на Android.
+        // Пропущенный вызов не теряется: после прохода перечитаем ещё раз.
+        if keepPages && keepReloadRunning { reloadPending = true; return }
+        if keepPages { keepReloadRunning = true }
+        defer {
+            if keepPages {
+                keepReloadRunning = false
+                if reloadPending {
+                    reloadPending = false
+                    Task { await self.reload(keepPages: true) }
+                }
+            }
+        }
         gen += 1
         let myGen = gen
         moreError = nil
@@ -142,7 +160,8 @@ final class OrdersViewModel: ObservableObject {
                 var all = res.items
                 var more = res.hasMore ?? false
                 var p = 1
-                while p < page, more {
+                let upTo = min(page, Self.maxRefreshPages)
+                while p < upTo, more {
                     p += 1
                     let (r, rMeta) = try await API.shared.ordersPage(status: statusFilter, payment: paymentFilter, date: dateParam,
                                                                      search: sentSearch, sort: sentSort, page: p)
@@ -151,10 +170,18 @@ final class OrdersViewModel: ObservableObject {
                     all += r.items
                     more = r.hasMore ?? false
                 }
+                // Долистано дальше 5 страниц: перечитаны первые, хвост оставляем как был.
+                if page > upTo && more {
+                    let fresh = Set(all.map(\.orderId))
+                    let lastKnown = items.lastIndex(where: { fresh.contains($0.orderId) })
+                    let tail = lastKnown.map { Array(items.suffix(from: $0 + 1)) } ?? Array(items.dropFirst(all.count))
+                    all += tail
+                } else {
+                    page = p
+                    hasMore = more
+                }
                 var seen = Set<Int>()
                 items = all.filter { seen.insert($0.orderId).inserted }
-                page = p
-                hasMore = more
             } else {
                 page = 1
                 items = res.items
@@ -618,20 +645,48 @@ struct OrdersDaySheet: View {
 struct OrderRow: View {
     let order: OrderSummary
 
+    private var orderNumberText: some View {
+        Text("№\(order.dailyNumber ?? order.orderId)")
+            .font(.title3.weight(.bold))
+            .foregroundColor(Brand.text)
+            .lineLimit(1)
+    }
+
+    // П-26.7: status_title сервера («Выполнен» у самовывоза вместо
+    // «Доставлен» и т.п.); нет его — прежний словарь приложения.
+    private var orderStatusBadge: some View {
+        StatusBadge(text: order.statusText,
+                    color: OrderStatuses.color(order.status))
+            .lineLimit(1)
+    }
+
+    private var orderTotalText: some View {
+        Text(Money.rub(order.total))
+            .font(.headline)
+            .foregroundColor(Brand.text)
+            .lineLimit(1)
+            .fixedSize()
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("№\(order.dailyNumber ?? order.orderId)")
-                    .font(.title3.weight(.bold))
-                    .foregroundColor(Brand.text)
-                // П-26.7: status_title сервера («Выполнен» у самовывоза вместо
-                // «Доставлен» и т.п.); нет его — прежний словарь приложения.
-                StatusBadge(text: order.statusText,
-                            color: OrderStatuses.color(order.status))
-                Spacer()
-                Text(Money.rub(order.total))
-                    .font(.headline)
-                    .foregroundColor(Brand.text)
+            // Крупный шрифт: в одну строку не помещается — статус уходит под номер,
+            // сумма не переносится («1 250» / «₽»).
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    orderNumberText
+                    orderStatusBadge
+                    Spacer()
+                    orderTotalText
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        orderNumberText
+                        Spacer()
+                        orderTotalText
+                    }
+                    orderStatusBadge
+                }
             }
             HStack(spacing: 8) {
                 Label(PaymentLabels.delivery(order.deliveryType),

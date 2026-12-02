@@ -229,11 +229,11 @@ struct LodgingCalendarView: View {
         let free = day?.free ?? vm.inventory
         let selected = inRange(date)
         let own = day?.ownPrice != nil
-        let isToday = key == LodgingFormat.iso(Date())
+        let isToday = key == LodgingFormat.todayYmd()
         // Паритет с Android (решение прошлых волн): прошедшие даты бронировать
         // нельзя, править их бессмысленно — в сетке видны, но не выбираются.
-        // «Сегодня» — по Москве, как у сервера.
-        let past = key < DateFmt.ymdMoscow(Date())
+        // «Сегодня» — по городу объекта (today.date сервера), иначе по телефону.
+        let past = key < LodgingFormat.todayYmd()
         return Button {
             tap(date)
         } label: {
@@ -272,7 +272,7 @@ struct LodgingCalendarView: View {
     /// Первое касание — начало диапазона, второе — конец. Третье начинает заново.
     private func tap(_ date: Date) {
         // Паритет с Android: прошедшая дата не выбирается (см. dayCell).
-        guard LodgingFormat.iso(date) >= DateFmt.ymdMoscow(Date()) else { return }
+        guard LodgingFormat.iso(date) >= LodgingFormat.todayYmd() else { return }
         if rangeStart == nil || rangeEnd != nil {
             rangeStart = date
             rangeEnd = nil
@@ -317,7 +317,7 @@ struct LodgingCalendarView: View {
             Button { sheet = .bulk } label: {
                 Text("Изменить").font(.footnote.weight(.semibold))
                     .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(Brand.accent).foregroundColor(.white)
+                    .background(Brand.accent).foregroundColor(Brand.onFill)
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)

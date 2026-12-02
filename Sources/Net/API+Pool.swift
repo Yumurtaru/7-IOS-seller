@@ -38,6 +38,7 @@ extension API {
         var req = URLRequest(url: url)
         req.timeoutInterval = 20
         req.cachePolicy = .reloadIgnoringLocalCacheData
+        ClientHeaders.apply(&req)
         let data: Data, resp: URLResponse
         do {
             (data, resp) = try await URLSession.shared.data(for: req)
@@ -121,6 +122,7 @@ extension API {
         var req = URLRequest(url: url)
         req.timeoutInterval = 20
         req.cachePolicy = .reloadIgnoringLocalCacheData
+        ClientHeaders.apply(&req)
         let data: Data, resp: URLResponse
         do {
             (data, resp) = try await URLSession.shared.data(for: req)

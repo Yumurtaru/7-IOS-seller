@@ -397,7 +397,7 @@ struct ProductsView: View {
                             .padding(.horizontal, 18)
                             .padding(.vertical, 13)
                             .background(Brand.accent, in: Capsule())
-                            .foregroundColor(.white)
+                            .foregroundColor(Brand.onFill)
                             .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
                     }
                     .padding(.trailing, 16)
@@ -849,25 +849,11 @@ struct ProductRow: View {
         return "В стопе"
     }
 
-    /// Время сервера (МСК): сегодня — «ЧЧ:ММ», другой день — «ДД.ММ ЧЧ:ММ».
-    private static let mskCal: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Europe/Moscow") ?? .current
-        return c
-    }()
-    private static func mskFormatter(_ format: String) -> DateFormatter {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "Europe/Moscow")
-        f.dateFormat = format
-        return f
-    }
-    private static let mskTime = mskFormatter("HH:mm")
-    private static let mskDayTime = mskFormatter("dd.MM HH:mm")
-
+    /// Время сервера (МСК) в поясе телефона, как на экране «Стоп-лист»:
+    /// сегодня — «ЧЧ:ММ», другой день — дата и время.
     static func untilText(_ s: String) -> String {
         guard let d = DateFmt.parse(s) else { return DateFmt.time(s) }
-        return mskCal.isDate(d, inSameDayAs: Date()) ? mskTime.string(from: d) : mskDayTime.string(from: d)
+        return Calendar.current.isDate(d, inSameDayAs: Date()) ? DateFmt.time(s) : DateFmt.short(s)
     }
 
     var body: some View {

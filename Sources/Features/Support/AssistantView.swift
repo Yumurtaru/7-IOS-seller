@@ -223,7 +223,7 @@ struct AssistantUserBubble: View {
             Spacer(minLength: 48)
             Text(text)
                 .font(.subheadline)
-                .foregroundColor(.white)
+                .foregroundColor(Brand.onFill)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12)
