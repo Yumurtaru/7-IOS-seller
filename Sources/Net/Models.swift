@@ -278,8 +278,11 @@ struct DashboardAttention: Decodable {
     @LenientInt var preordersSoon: Int?
     @LenientInt var reviewsNoReply: Int?
     @LenientInt var walletLow: Int?
+    /// Круг Д: приём заказов остановлен из-за долга (0/1, право «Заказы»). Старый сервер не шлёт — nil.
+    @LenientBool var ordersBlocked: Bool?
     enum CodingKeys: String, CodingKey {
         case stuck
+        case ordersBlocked = "orders_blocked"
         case lateNew = "late_new"
         case preordersSoon = "preorders_soon"
         case reviewsNoReply = "reviews_no_reply"
@@ -426,6 +429,14 @@ struct OrderSummary: Decodable, Identifiable {
     }
 }
 
+/// Сработавшая акция заказа (из promotions_json).
+struct OrderAppliedPromo {
+    let name: String
+    let discount: Decimal
+    let points: Decimal
+    let freeDelivery: Bool
+}
+
 /// GET /api/seller/orders/{id} — orders.* + client + items + log + address.
 struct OrderDetail: Decodable {
     @LenientInt var id: Int?
@@ -474,6 +485,11 @@ struct OrderDetail: Decodable {
     var addressDetails: OrderAddress?
     /// Назначенный курьер (orders.courier_id из SELECT o.*); 0/null — не назначен.
     @LenientInt var courierId: Int?
+    /// orders.client_id из SELECT o.*: 0/null — заказ без покупателя (касса), чат писать некому.
+    @LenientInt var clientId: Int?
+    /// Снимок сработавших акций (orders.promotions_json, строка JSON: applied[] {name, discount, points, free_delivery}).
+    /// Нет поля или не разбирается — акций в карточке нет, как раньше.
+    @LenientString var promotionsJson: String?
     /// Наличные у курьера (orders.courier_cash_*): awaiting - долг открыт; нужны, чтобы при отмене
     /// предложить «курьер денег не брал». Старый сервер не шлёт - nil.
     @LenientString var courierCashStatus: String?
@@ -522,6 +538,8 @@ struct OrderDetail: Decodable {
         case statusTitle = "status_title"
         case statusTitles = "status_titles"
         case courierId = "courier_id"
+        case clientId = "client_id"
+        case promotionsJson = "promotions_json"
         case courierCashStatus = "courier_cash_status"
         case courierCashTaken = "courier_cash_taken"
         case addressText = "address_text"
@@ -550,6 +568,25 @@ struct OrderDetail: Decodable {
         let fromServer = code == status ? (statusTitle ?? statusTitles[code ?? ""]) : statusTitles[code ?? ""]
         if let t = fromServer?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty, t != code { return t }
         return OrderStatuses.label(code)
+    }
+
+    /// Какие акции дали скидку в этом заказе (толерантный разбор снимка; деньги — Decimal из строки).
+    var appliedPromotions: [OrderAppliedPromo] {
+        guard let raw = promotionsJson?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
+              let data = raw.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = obj["applied"] as? [[String: Any]] else { return [] }
+        func dec(_ v: Any?) -> Decimal {
+            if let n = v as? NSNumber { return Decimal(string: n.stringValue) ?? 0 }
+            if let s = v as? String { return Decimal(string: s.trimmingCharacters(in: .whitespaces)) ?? 0 }
+            return 0
+        }
+        return list.map { a in
+            let name = (a["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let free = (a["free_delivery"] as? Bool) ?? ((a["free_delivery"] as? NSNumber)?.intValue == 1)
+            return OrderAppliedPromo(name: name.isEmpty ? "Акция" : name, discount: dec(a["discount"]),
+                                     points: dec(a["points"]), freeDelivery: free)
+        }
     }
 
     /// А60/П-23.8: строка «Адрес» — address_text сервера, иначе прежний разбор address.
@@ -1258,6 +1295,13 @@ struct WalletData: Decodable {
     var minTopupValue: Decimal {
         if let m = minTopup, m > 0 { return m }
         return 100
+    }
+
+    /// Сколько не хватает до открытия приёма: block_below − balance (только если приём остановлен и порог известен).
+    var topupNeed: Decimal? {
+        guard ordersBlocked == true, let bb = blockBelow else { return nil }
+        let need = bb - (balance ?? 0)
+        return need > 0 ? need : nil
     }
 
     /// Максимум пополнения (nil — без ограничения).

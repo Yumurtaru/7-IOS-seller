@@ -44,10 +44,17 @@ final class LoginViewModel: ObservableObject {
             Session.shared.signIn(response: res)
             PushManager.shared.requestAuthorization()
         } catch let e as APIError {
-            error = e.localizedDescription
+            error = Self.withStaffHint(e.localizedDescription)
         } catch {
             self.error = "Не удалось войти. Попробуйте ещё раз"
         }
+    }
+
+    /// Бывший сотрудник после выхода по 401 получает «не зарегистрирован для данной панели»:
+    /// оставляем текст сервера и подсказываем, куда обратиться.
+    private static func withStaffHint(_ text: String) -> String {
+        guard text.contains("не зарегистрирован для данной панели") else { return text }
+        return "\(text)\nЕсли вы сотрудник — уточните у владельца, не закрыт ли доступ."
     }
 
     /// Текст для экрана входа, если организация ещё не заведена. nil — заявки
@@ -194,6 +201,18 @@ struct LoginView: View {
                     .foregroundColor(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .disabled(vm.isLoading)
+                }
+                .padding(.horizontal, 20)
+
+                // Круг Д: «Забыли пароль?» — страница восстановления на сайте (как у курьера и покупателя).
+                VStack(spacing: 4) {
+                    Link("Забыли пароль?", destination: URL(string: "https://yumurta.ru/forgot-password")!)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(Brand.accent)
+                    Text("Сотрудник заведения? Попросите владельца сменить пароль в разделе «Сотрудники»")
+                        .font(.caption)
+                        .foregroundColor(Brand.muted)
+                        .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 20)
 

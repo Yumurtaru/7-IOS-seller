@@ -282,12 +282,17 @@ struct OrderDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    showChat = true
-                } label: {
-                    Image(systemName: "bubble.left.and.bubble.right")
+                // Заказ без покупателя (оформлен на кассе): писать некому — кнопку не показываем.
+                if let o = vm.order, (o.clientId ?? 0) <= 0 {
+                    EmptyView()
+                } else {
+                    Button {
+                        showChat = true
+                    } label: {
+                        Image(systemName: "bubble.left.and.bubble.right")
+                    }
+                    .accessibilityLabel("Чат с покупателем")
                 }
-                .accessibilityLabel("Чат с покупателем")
             }
             // Печать заказа / кухонного тикета (AirPrint).
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -774,6 +779,20 @@ struct OrderDetailView: View {
         QtyFmt.qty(qty ?? 1)
     }
 
+    /// Какая акция дала скидку (разбор promotions_json); пусто — строк нет.
+    @ViewBuilder
+    private func promoRows(_ o: OrderDetail) -> some View {
+        let list = o.appliedPromotions.filter { $0.discount > 0 || $0.freeDelivery }
+        ForEach(Array(list.enumerated()), id: \.offset) { _, a in
+            InfoRow(label: "в т.ч. акция «\(a.name)»", value: promoValue(a))
+        }
+    }
+
+    private func promoValue(_ a: OrderAppliedPromo) -> String {
+        if a.discount > 0 { return "−" + Money.rub(a.discount) }
+        return "бесплатная доставка"
+    }
+
     // ── Суммы ────────────────────────────────────────────────────────────────
     private func totalsCard(_ o: OrderDetail) -> some View {
         SectionCard {
@@ -781,6 +800,7 @@ struct OrderDetailView: View {
             if let d = o.deliveryPrice, d > 0 { InfoRow(label: "Доставка", value: Money.rub(d)) }
             if let f = o.serviceFee, f > 0 { InfoRow(label: "Сервисный сбор", value: Money.rub(f)) }
             if let disc = o.discount, disc > 0 { InfoRow(label: "Скидка", value: "−" + Money.rub(disc)) }
+            promoRows(o)
             if let t = o.tip, t > 0 { InfoRow(label: "Чаевые курьеру", value: "+" + Money.rub(t)) }
             // Без этой строки итог не сходился с разбивкой (см. комментарий в модели).
             if let pts = o.pointsSpent, pts > 0 { InfoRow(label: "Оплачено баллами", value: "−" + Money.rub(pts)) }

@@ -540,13 +540,20 @@ extension API {
 
     /// type ∈ percent | fixed | free_delivery. expiresAt — уже отформатированная строка "yyyy-MM-dd HH:mm:ss" или nil.
     func createPromoCode(code: String, type: String, value: Decimal, minOrder: Decimal,
-                         maxUses: Int?, expiresAt: String?) async throws -> IdAck {
+                         maxUses: Int?, expiresAt: String?, perClientLimit: Int? = nil) async throws -> IdAck {
         // П-27.14: ключ повтора — повторное «Создать» после обрыва без дубля промокода.
         try await postKeyed("api/seller/promos",
                             body: ["code": code, "type": type,
                                    "value": "\(value)", "min_order": "\(minOrder)",
-                                   "max_uses": maxUses, "expires_at": expiresAt],
+                                   "max_uses": maxUses, "expires_at": expiresAt,
+                                   "per_client_limit": perClientLimit],
                             as: IdAck.self)
+    }
+
+    /// PUT /api/seller/promos/{id}: только переданные поля. Очистка — 0 (max_uses, per_client_limit)
+    /// или "" (expires_at): nil iOS-клиент из тела выбрасывает, и сервер оставил бы старое значение.
+    func updatePromoCode(id: Int, fields: [String: Any?]) async throws {
+        _ = try await put("api/seller/promos/\(id)", body: fields, as: Phase2BoolAck.self)
     }
 
     func deletePromoCode(id: Int) async throws {

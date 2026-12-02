@@ -168,10 +168,19 @@ struct GiftCard: Decodable, Identifiable {
 
     var cardId: Int { id ?? 0 }
     var isActive: Bool { (status ?? "") == "active" }
-    /// active | used | expired — других значений enum в базе нет.
+    /// Круг Д: срок прошёл, а статус в базе ещё «active» (ночная задача гасит позже) — касса такую карту уже не примет.
+    var isExpiredByDate: Bool {
+        guard isActive, let e = expiresAt, !e.isEmpty, let d = DateFmt.parse(e) else { return false }
+        return d < Date()
+    }
+    /// Можно погасить из приложения: активна и срок не вышел.
+    var canDeactivate: Bool { isActive && !isExpiredByDate }
+    /// active | used | expired | pending (карта с кассы, чек с ней ещё не оплачен).
     var statusTitle: String {
+        if isExpiredByDate { return "Срок истёк" }
         switch status ?? "" {
         case "active":  return "Активна"
+        case "pending": return "Ожидает оплаты"
         case "used":    return "Использована"
         case "expired": return "Погашена"
         default:        return status ?? "—"

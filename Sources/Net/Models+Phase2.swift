@@ -363,9 +363,12 @@ struct PromoCode: Decodable, Identifiable {
     @LenientInt var usedCount: Int?
     var expiresAt: String?
     @LenientBool var isActive: Bool?
+    /// Сколько раз один клиент может применить код (null/0 — без ограничения). Старый сервер — nil.
+    @LenientInt var perClientLimit: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, code, type, value
+        case perClientLimit = "per_client_limit"
         case minOrder = "min_order"
         case maxUses = "max_uses"
         case usedCount = "used_count"
@@ -373,6 +376,16 @@ struct PromoCode: Decodable, Identifiable {
         case isActive = "is_active"
     }
     var promoId: Int { id ?? 0 }
+    /// Срок вышел (expires_at в прошлом).
+    var isExpired: Bool {
+        guard let e = expiresAt, !e.isEmpty, let d = DateFmt.parse(e) else { return false }
+        return d < Date()
+    }
+    /// Лимит использований выбран (used_count >= max_uses).
+    var isExhausted: Bool {
+        guard let m = maxUses, m > 0 else { return false }
+        return (usedCount ?? 0) >= m
+    }
 }
 
 // ── Буст-продвижение (GET/POST /api/seller/boost) ───────────────────────────

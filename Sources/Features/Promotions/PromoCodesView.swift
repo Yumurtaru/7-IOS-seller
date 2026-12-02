@@ -3,7 +3,8 @@ import SwiftUI
 // ============================================================================
 //  Промокоды — GET /api/seller/promos (promo_codes.*), создание POST (code,
 //  type percent|fixed|free_delivery, value, min_order, max_uses, expires_at),
-//  удаление DELETE /api/seller/promos/{id}.
+//  удаление DELETE /api/seller/promos/{id}. Круг Д: PUT — включить/выключить (is_active),
+//  изменить (value, min_order, max_uses, expires_at) и «раз на человека» (per_client_limit).
 // ============================================================================
 
 @MainActor
@@ -26,16 +27,51 @@ final class PromoCodesViewModel: ObservableObject {
         }
     }
 
+    /// "yyyy-MM-dd HH:mm:ss" по Москве — как ждёт сервер.
+    static func stamp(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Europe/Moscow")
+        return f.string(from: d)
+    }
+
+    /// Включить / выключить код (PUT is_active). Выключение сервер разрешает с правом promotions.delete.
+    func setActive(_ promo: PromoCode, active: Bool) async {
+        error = nil
+        notice = nil
+        do {
+            try await API.shared.updatePromoCode(id: promo.promoId, fields: ["is_active": active ? 1 : 0])
+            await load()
+        } catch {
+            let msg = error.localizedDescription
+            await load()
+            self.error = msg
+        }
+    }
+
+    /// Правка: уходят только изменённые поля (иначе, например, неизменный «исчерпанный» лимит
+    /// потребовал бы права на удаление). Очистка поля — 0 или "".
+    func update(_ promo: PromoCode, fields: [String: Any?]) async -> Bool {
+        error = nil
+        notice = nil
+        if fields.isEmpty { return true }
+        do {
+            try await API.shared.updatePromoCode(id: promo.promoId, fields: fields)
+            await load()
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
     func create(code: String, type: String, value: Decimal, minOrder: Decimal,
-                maxUses: Int?, expiresAt: Date?) async -> Bool {
+                maxUses: Int?, expiresAt: Date?, perClientLimit: Int? = nil) async -> Bool {
         error = nil
         var expires: String?
         if let d = expiresAt {
-            let f = DateFormatter()
-            f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-            f.locale = Locale(identifier: "en_US_POSIX")
-            f.timeZone = TimeZone(identifier: "Europe/Moscow")
-            expires = f.string(from: d)
+            expires = Self.stamp(d)
         }
         // Снимок до запроса: без загруженного списка или если такой код уже был,
         // после обрыва связи «код на месте» не значит «создали мы».
@@ -44,7 +80,7 @@ final class PromoCodesViewModel: ObservableObject {
         do {
             _ = try await API.shared.createPromoCode(code: code, type: type, value: value,
                                                      minOrder: minOrder, maxUses: maxUses,
-                                                     expiresAt: expires)
+                                                     expiresAt: expires, perClientLimit: perClientLimit)
             await load()
             return true
         } catch {
@@ -106,9 +142,21 @@ final class PromoCodesViewModel: ObservableObject {
     }
 }
 
+/// Одно окно на экран: два .sheet на одной вью не работают.
+private enum PromoSheet: Identifiable {
+    case create
+    case edit(PromoCode)
+    var id: String {
+        switch self {
+        case .create: return "create"
+        case .edit(let p): return "edit-\(p.promoId)"
+        }
+    }
+}
+
 struct PromoCodesView: View {
     @StateObject private var vm = PromoCodesViewModel()
-    @State private var showCreate = false
+    @State private var sheet: PromoSheet?
     /// Паритет с Android: удаление промокода — только после вопроса (раньше
     /// кнопка в свайпе удаляла код, уже розданный клиентам, сразу).
     @State private var deleteTarget: PromoCode?
@@ -124,11 +172,26 @@ struct PromoCodesView: View {
                     .listRowBackground(Brand.card)
             }
             ForEach(vm.items) { promo in
-                PromoCodeRow(promo: promo)
-                    .listRowBackground(Brand.card)
+                Button { vm.error = nil; sheet = .edit(promo) } label: {
+                    PromoCodeRow(promo: promo)
+                }
+                .buttonStyle(.plain)
+                .listRowBackground(Brand.card)
                     // Без полного свайпа: длинный жест удалял промокод, который
                     // уже раздали клиентам, без вопроса — только кнопкой.
                     .swipeActions(allowsFullSwipe: false) {
+                        // Круг Д: включить код можно всем, выключить — с правом promotions.delete (как на сервере).
+                        if promo.isActive != true {
+                            Button { Task { await vm.setActive(promo, active: true) } } label: {
+                                Label("Включить", systemImage: "power")
+                            }
+                            .tint(Brand.green)
+                        } else if Session.shared.can("promotions.delete") {
+                            Button { Task { await vm.setActive(promo, active: false) } } label: {
+                                Label("Выключить", systemImage: "pause.circle")
+                            }
+                            .tint(Brand.amber)
+                        }
                         // Удаление промокода — то же право, что архивация акции.
                         if Session.shared.can("promotions.delete") {
                             Button(role: .destructive) {
@@ -149,13 +212,13 @@ struct PromoCodesView: View {
                    emptySubtitle: "Создайте код на скидку или бесплатную доставку",
                    retry: { Task { await vm.load() } },
                    emptyActionTitle: "Создать промокод",
-                   emptyAction: { vm.error = nil; showCreate = true })
+                   emptyAction: { vm.error = nil; sheet = .create })
         .navigationTitle("Промокоды")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 // Ошибка прошлого удаления не должна всплывать в новом окне создания.
-                Button { vm.error = nil; showCreate = true } label: { Image(systemName: "plus") }
+                Button { vm.error = nil; sheet = .create } label: { Image(systemName: "plus") }
             }
         }
         .confirmationDialog(
@@ -172,10 +235,15 @@ struct PromoCodesView: View {
             Button("Отмена", role: .cancel) { deleteTarget = nil }
         } message: { promo in
             Text((promo.usedCount ?? 0) > 0
-                 ? "Кодом уже пользовались — он будет выключен, а история заказов сохранится."
+                 ? "Кодом уже пользовались — он не удалится, а будет выключен (включить можно снова), история заказов сохранится."
                  : "Код перестанет действовать для клиентов.")
         }
-        .sheet(isPresented: $showCreate) { PromoCodeCreateSheet(vm: vm) }
+        .sheet(item: $sheet) { item in
+            switch item {
+            case .create: PromoCodeCreateSheet(vm: vm, editing: nil)
+            case .edit(let p): PromoCodeCreateSheet(vm: vm, editing: p)
+            }
+        }
         .task { await vm.load() }
     }
 }
@@ -195,15 +263,27 @@ struct PromoCodeRow: View {
             HStack(spacing: 8) {
                 if let min = promo.minOrder, min > 0 { Text("от \(Money.rub(min))") }
                 Text(usedText)
-                if let exp = promo.expiresAt { Text("до \(DateFmt.short(exp))") }
+                if let exp = promo.expiresAt, !exp.isEmpty { Text("до \(DateFmt.short(exp))") }
             }
             .font(.caption)
             .foregroundColor(Brand.muted)
+            Text(perClientText)
+                .font(.caption2).foregroundColor(Brand.muted)
+            // Статус: «Выключен» важнее «Истёк» и «Исчерпан» (как в кабинете на сайте).
             if promo.isActive != true {
                 StatusBadge(text: "Выключен", color: Brand.muted)
+            } else if promo.isExpired {
+                StatusBadge(text: "Истёк", color: Brand.red)
+            } else if promo.isExhausted {
+                StatusBadge(text: "Исчерпан", color: Brand.amber)
             }
         }
         .padding(.vertical, 3)
+    }
+
+    private var perClientText: String {
+        if let n = promo.perClientLimit, n > 0 { return "на клиента: \(n)" }
+        return "на клиента: без ограничений"
     }
 
     /// «использован 2 раз» → «2 раза»; с лимитом — «2 из 10 раз», «0 из 1 раза».
@@ -233,7 +313,11 @@ struct PromoCodeRow: View {
 
 private struct PromoCodeCreateSheet: View {
     @ObservedObject var vm: PromoCodesViewModel
+    /// nil — новый код; иначе правка существующего (сам код менять нельзя).
+    let editing: PromoCode?
     @Environment(\.dismiss) private var dismiss
+    @State private var perClientText = ""
+    @State private var seeded = false
     @State private var code = ""
     @State private var type = "percent"
     @State private var valueText = ""
@@ -255,6 +339,11 @@ private struct PromoCodeCreateSheet: View {
         let t = maxUsesText.filter { !$0.isWhitespace }
         return t.isEmpty || (Int(t).map { $0 > 0 } ?? false)
     }
+    /// «Раз на человека»: пусто — без ограничения; иначе 1…1000 (предел сервера).
+    private var perClientOK: Bool {
+        let t = perClientText.filter { !$0.isWhitespace }
+        return t.isEmpty || (Int(t).map { $0 > 0 && $0 <= 1000 } ?? false)
+    }
 
     /// Почему «Создать» серая. Раньше кнопка гасла молча (скидка 150 %, лимит 0,
     /// «1,5,0» в сумме) — казалось, что она не работает. Пустые поля не ругаем.
@@ -270,7 +359,50 @@ private struct PromoCodeCreateSheet: View {
             return "Мин. сумма заказа — число, например 500"
         }
         if !maxUsesOK { return "Макс. использований — целое число больше 0 или пусто" }
+        if !perClientOK { return "На одного клиента — целое число от 1 до 1000 или пусто" }
         return nil
+    }
+
+    /// Правка: поля — из выбранного кода (один раз).
+    private func seed() {
+        guard !seeded, let p = editing else { return }
+        seeded = true
+        code = p.code ?? ""
+        type = p.type ?? "percent"
+        if type != "free_delivery", let v = p.value { valueText = NSDecimalNumber(decimal: v).stringValue }
+        if let m = p.minOrder, m > 0 { minOrderText = NSDecimalNumber(decimal: m).stringValue }
+        if let u = p.maxUses, u > 0 { maxUsesText = String(u) }
+        if let c = p.perClientLimit, c > 0 { perClientText = String(c) }
+        if let e = p.expiresAt, !e.isEmpty, let d = DateFmt.parse(e) {
+            hasExpiry = true
+            expiresAt = d
+        }
+    }
+
+    /// Только изменённые поля; очистка — 0 / "" (nil клиент из тела выбрасывает).
+    private func saveEdit(_ promo: PromoCode) {
+        var fields: [String: Any?] = [:]
+        let newType = type
+        let typeChanged = newType != (promo.type ?? "percent")
+        if typeChanged { fields["type"] = newType }
+        let newValue: Decimal = newType == "free_delivery" ? 0 : (Money.strict(valueText) ?? 0)
+        if newValue != (promo.value ?? 0) || typeChanged { fields["value"] = "\(newValue)" }
+        let newMin = Money.strict(minOrderText) ?? 0
+        if newMin != (promo.minOrder ?? 0) { fields["min_order"] = "\(newMin)" }
+        let newMax = Int(maxUsesText.filter { !$0.isWhitespace }) ?? 0
+        if newMax != (promo.maxUses ?? 0) { fields["max_uses"] = newMax }
+        let newPer = Int(perClientText.filter { !$0.isWhitespace }) ?? 0
+        if newPer != (promo.perClientLimit ?? 0) { fields["per_client_limit"] = newPer }
+        let oldDate: Date? = (promo.expiresAt ?? "").isEmpty ? nil : DateFmt.parse(promo.expiresAt)
+        let newDate: Date? = hasExpiry ? expiresAt : nil
+        var dateChanged = (oldDate == nil) != (newDate == nil)
+        if let o = oldDate, let nd = newDate, abs(o.timeIntervalSince(nd)) > 60 { dateChanged = true }
+        if dateChanged { fields["expires_at"] = newDate.map { PromoCodesViewModel.stamp($0) } ?? "" }
+        Task { @MainActor in
+            let ok = await vm.update(promo, fields: fields)
+            sending = false
+            if ok { dismiss() }
+        }
     }
 
     var body: some View {
@@ -280,6 +412,7 @@ private struct PromoCodeCreateSheet: View {
                     TextField("Код (например, SALE20)", text: $code)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
+                        .disabled(editing != nil)
                     Picker("Тип", selection: $type) {
                         Text("Процент").tag("percent")
                         Text("Фиксированная сумма").tag("fixed")
@@ -293,10 +426,12 @@ private struct PromoCodeCreateSheet: View {
                         .keyboardType(.decimalPad)
                     TextField("Макс. использований (пусто = без лимита)", text: $maxUsesText)
                         .keyboardType(.numberPad)
+                    TextField("Сколько раз один клиент (1 = раз на человека, пусто = без ограничения)", text: $perClientText)
+                        .keyboardType(.numberPad)
                     Toggle("Срок действия", isOn: $hasExpiry).tint(Brand.accent)
                     if hasExpiry {
                         // Прошедшая дата создавала уже просроченный код.
-                        DatePicker("Действует до", selection: $expiresAt, in: Date()...,
+                        DatePicker("Действует до", selection: $expiresAt, in: (editing == nil ? Date() : Date.distantPast)...,
                                    displayedComponents: [.date, .hourAndMinute])
                     }
                 }
@@ -309,15 +444,17 @@ private struct PromoCodeCreateSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(Brand.bg.ignoresSafeArea())
-            .navigationTitle("Новый промокод")
+            .navigationTitle(editing == nil ? "Новый промокод" : "Промокод")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { seed() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(sending ? "…" : "Создать") {
+                    Button(sending ? "…" : (editing == nil ? "Создать" : "Сохранить")) {
                         // Флаг — до Task: второй тап в том же кадре давал «код уже есть».
-                        guard !sending, valueOK, maxUsesOK else { return }
+                        guard !sending, valueOK, maxUsesOK, perClientOK else { return }
                         sending = true
+                        if let promo = editing { saveEdit(promo); return }
                         Task {
                             let ok = await vm.create(
                                 code: code.trimmingCharacters(in: .whitespaces).uppercased(),
@@ -327,7 +464,8 @@ private struct PromoCodeCreateSheet: View {
                                 value: type == "free_delivery" ? 0 : (Money.strict(valueText) ?? 0),
                                 minOrder: Money.strict(minOrderText) ?? 0,
                                 maxUses: Int(maxUsesText.filter { !$0.isWhitespace }),
-                                expiresAt: hasExpiry ? expiresAt : nil
+                                expiresAt: hasExpiry ? expiresAt : nil,
+                                perClientLimit: Int(perClientText.filter { !$0.isWhitespace })
                             )
                             sending = false
                             if ok { dismiss() }
@@ -337,7 +475,7 @@ private struct PromoCodeCreateSheet: View {
                               // У «Бесплатной доставки» поля суммы нет — не требуем его.
                               || !valueOK
                               || (!minOrderText.trimmingCharacters(in: .whitespaces).isEmpty && Money.strict(minOrderText) == nil)
-                              || !maxUsesOK
+                              || !maxUsesOK || !perClientOK
                               || code.trimmingCharacters(in: .whitespaces).unicodeScalars.count > 50)
                 }
             }

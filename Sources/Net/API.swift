@@ -1330,6 +1330,11 @@ final class API {
                     break
                 }
             }
+            // Круг Д: сервер сообщил, что доступ сотрудника закрыт владельцем, — скажем это, а не «сессия истекла».
+            if let env = try? decoder.decode(SellerEnvelope<EmptyData>.self, from: data), env.code == "staff_access_revoked" {
+                let text = env.hasErrorText ? env.errorText : "Доступ закрыт владельцем точки"
+                await MainActor.run { Session.shared.revokedNotice = text }
+            }
             if let handler = onUnauthorized { await MainActor.run { handler() } }
             throw APIError.unauthorized
         }
@@ -1346,6 +1351,7 @@ final class API {
             // ok=false — прикладная ошибка: показываем текст сервера (в т.ч. валидацию).
             // Без текста от сервера — понятная подпись по коду (403, 413, 429…).
             if env.ok == false || status >= 400 {
+                if env.code == "staff_access_revoked" && !env.hasErrorText { throw APIError.server("Доступ закрыт владельцем точки") }
                 // П-27.14: отказ по ключу повтора — отдельной ошибкой, чтобы
                 // postKeyed мог подождать и повторить. Только у запросов с ключом.
                 // unknown_outcome (409) — тоже по коду: чат поддержки по нему

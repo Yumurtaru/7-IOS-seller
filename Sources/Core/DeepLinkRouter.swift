@@ -187,7 +187,13 @@ final class DeepLinkRouter: ObservableObject {
                 // Магазин мог появиться уже после запуска (создали, дали доступ) —
                 // один раз перечитываем список, прежде чем отказаться от перехода.
                 if !s.shops.contains(where: { $0.shopId == sid }) { await s.refreshShops() }
-                guard s.shops.contains(where: { $0.shopId == sid }) else { return }
+                guard s.shops.contains(where: { $0.shopId == sid }) else {
+                    // Не молчим: человек нажал уведомление и ничего не произошло.
+                    let other = (userInfo["shop_name"] as? String).flatMap { $0.isEmpty ? nil : "«\($0)»" } ?? "другой точки"
+                    let mine = s.activeShop?.name.flatMap { $0.isEmpty ? nil : "«\($0)»" } ?? "текущей точке"
+                    s.bootError = "Уведомление точки \(other) — переключиться нельзя, доступ только к \(mine)"
+                    return
+                }
                 await s.switchShop(to: sid)
                 guard s.activeShopId == sid else { return }   // не переключилось — ошибку покажет bootError
             }
@@ -258,7 +264,8 @@ final class DeepLinkRouter: ObservableObject {
             openSection = "reviews"
             requestedTab = "more"
         // Не удался автоплатёж подписки — вкладка «Кошелёк» (нет права finance — вкладки нет, MainTabView гасит переход).
-        case "subscription_failed":
+        // Круг Д: стоп приёма / низкий баланс / пополнение — тоже «Кошелёк».
+        case "subscription_failed", "wallet_blocked", "wallet_low", "wallet_topup":
             requestedTab = "wallet"
         // Товар скрыт модератором — карточка товара (у услуг и жилья карточки товара нет — только вкладка).
         case "product_hidden":

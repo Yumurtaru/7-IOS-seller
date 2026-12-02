@@ -74,6 +74,8 @@ final class Session: ObservableObject {
     /// Почему открылся экран входа. Сессия истекла посреди работы — продавца
     /// молча выбрасывало на вход, и было непонятно, куда делась форма.
     @Published var signOutNotice: String?
+    /// Круг Д: текст сервера при коде staff_access_revoked (доступ закрыт владельцем) — вместо «Сессия истекла».
+    var revokedNotice: String?
     /// П-28.6: запрос push/unregister после «сессия истекла» — регистрация при
     /// следующем входе ждёт его, иначе он погасил бы уже новую регистрацию.
     private var pushUnregister: Task<Void, Never>?
@@ -86,7 +88,8 @@ final class Session: ObservableObject {
             guard let self else { return }
             // Только если были в аккаунте: поздний 401 после «Выйти» — не «истекла».
             if self.isLoggedIn {
-                self.signOutNotice = "Сессия истекла — войдите снова"
+                self.signOutNotice = self.revokedNotice ?? "Сессия истекла — войдите снова"
+                self.revokedNotice = nil
                 // П-28.6: сессия истекла — выход на сервере и гашение push-токена
                 // устройства (без Authorization) одной цепочкой. Оба запроса
                 // гасят токен, поэтому регистрация при следующем входе (signIn)
@@ -101,6 +104,7 @@ final class Session: ObservableObject {
                 self.signOut(serverLogout: false)   // выход на сервере уже в цепочке выше
                 return
             }
+            self.revokedNotice = nil
             self.signOut()
         }
         // Приложение запустилось в фоне (тихий push) до первой разблокировки
@@ -171,6 +175,7 @@ final class Session: ObservableObject {
 
     func signIn(response: LoginResponse) {
         accountEpoch += 1   // запоздалые ответы прежней сессии больше не применяются
+        revokedNotice = nil
         signOutNotice = nil   // вошли — подсказка «сессия истекла» больше не нужна
         user = response.user
         if let u = response.user, let data = try? JSONEncoder().encode(EncodableUser(from: u)) {
@@ -226,6 +231,7 @@ final class Session: ObservableObject {
         PushManager.shared.markPendingUnbind(push, send: serverLogout)   // при serverLogout=false отвязку уже ведёт pushUnregister
         API.clearCookies()
         API.clearTempFiles()
+        ChatDrafts.clearAll()   // черновики чатов заказов прежнего аккаунта
         UserDefaults.standard.removeObject(forKey: "seller_user")
         UserDefaults.standard.removeObject(forKey: "seller_permissions")
         UserDefaults.standard.removeObject(forKey: "seller_role_name")
@@ -357,6 +363,39 @@ final class Session: ObservableObject {
             // Пока шёл запрос, вышли или сменили магазин — чужие права не пишем.
             guard epoch == self.accountEpoch, shopEp == self.shopEpoch, self.isLoggedIn else { return }
             self.applyMe(me, statusGen: sg)
+        }
+    }
+
+    /// Круг Д: возврат в приложение — права (и точку, если сервер сменил её сам) перечитываем
+    /// не чаще раза в 60 с, для любой роли. Владелец дал сотруднику новое право — пункт
+    /// появляется без перезапуска; урезал — меню и вкладки перестраиваются и объясняют это.
+    func refreshAccessOnForeground() {
+        guard isLoggedIn, !booting, !switching else { return }
+        guard Date().timeIntervalSince(permsRefreshedAt) > 60 else { return }
+        permsRefreshedAt = Date()
+        let epoch = accountEpoch, shopEp = shopEpoch
+        let sg = statusGen
+        Task {
+            guard let me = try? await API.shared.me() else { return }
+            guard epoch == self.accountEpoch, shopEp == self.shopEpoch, self.isLoggedIn, !self.switching else { return }
+            let prevType = self.shopType
+            let prevPerms = self.permissions, prevOwner = self.isOwner
+            self.applyMe(me, statusGen: sg)
+            // Сервер сам перевёл сессию на другую точку (доступ к прежней сняли): имя, список и вкладки — по ней.
+            if let sid = me.shop?.id, sid > 0, let cur = self.activeShopId, sid != cur {
+                await self.refreshShops()
+                guard epoch == self.accountEpoch, self.isLoggedIn else { return }
+                await self.applySwitched(to: sid)
+                guard epoch == self.accountEpoch, self.isLoggedIn else { return }
+                self.bootError = "Доступ к прежней точке закрыт — открыта «\(self.shopName)»"
+                return
+            }
+            if self.shopType != prevType || self.permissions != prevPerms || self.isOwner != prevOwner {
+                self.reloadKey = UUID()
+                if self.permissions != prevPerms || self.isOwner != prevOwner {
+                    self.bootError = "Права доступа изменились — меню обновлено"
+                }
+            }
         }
     }
 

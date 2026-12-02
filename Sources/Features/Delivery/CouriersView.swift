@@ -100,6 +100,9 @@ struct CouriersView: View {
     /// Круг Б: деньги курьеров — ставка, чаевые, сдача наличных.
     @StateObject private var money = CourierMoneyModel()
     @State private var confirmTips: Courier?
+    /// Круг Д: сумма чаевых изменилась, пока экран был открыт — говорим об этом в окне выплаты.
+    @State private var tipsNote = ""
+    @State private var tipsChecking = false
 
     var body: some View {
         List {
@@ -183,7 +186,7 @@ struct CouriersView: View {
                         .tint(Brand.amber)
                     }
                     if let t = c.tipsOwed, t > 0 {
-                        Button { confirmTips = c } label: {
+                        Button { askSettle(c) } label: {
                             Label("Выплатить чаевые", systemImage: "banknote")
                         }
                         .tint(Brand.green)
@@ -191,11 +194,11 @@ struct CouriersView: View {
                 }
                 .contextMenu {
                     if let t = c.tipsOwed, t > 0 {
-                        Button { confirmTips = c } label: { Label("Выплатить чаевые", systemImage: "banknote") }
+                        Button { askSettle(c) } label: { Label("Выплатить чаевые", systemImage: "banknote") }
                     }
                 }
                 .accessibilityAction(named: "Выплатить чаевые") {
-                    if let t = c.tipsOwed, t > 0 { confirmTips = c }
+                    if let t = c.tipsOwed, t > 0 { askSettle(c) }
                 }
             }
             // Круг Б: ставка за заказ и заявки на сдачу наличных (как в кабинете).
@@ -224,7 +227,7 @@ struct CouriersView: View {
             Button("Отмена", role: .cancel) { confirmTips = nil }
             Button("Выплатил") { settle(c) }
         } message: { c in
-            Text("\(c.name ?? "Курьер") получает \(Money.rub(c.tipsOwed ?? 0)) чаевых. Отметка закроет долг по чаевым за доставленные заказы.")
+            Text("\(tipsNote)\(c.name ?? "Курьер") получает \(Money.rub(c.tipsOwed ?? 0)) чаевых. Отметка закроет долг по чаевым за доставленные заказы.")
         }
         .listState(vm.state, isEmpty: vm.couriers.isEmpty,
                    emptyIcon: "figure.outdoor.cycle", emptyTitle: "Курьеров нет",
@@ -261,6 +264,37 @@ struct CouriersView: View {
         }
         .task { await vm.load() }
         .task { await money.load() }
+    }
+
+    /// Перед окном выплаты перечитываем курьеров: сервер закрывает долг на момент запроса,
+    /// а на экране могла висеть старая сумма (за день добавились чаевые или касса уже выдала часть).
+    private func askSettle(_ c: Courier) {
+        guard !tipsChecking else { return }
+        tipsChecking = true
+        Task { @MainActor in
+            defer { tipsChecking = false }
+            let before = c.tipsOwed ?? 0
+            guard let fresh = try? await API.shared.couriers(),
+                  let cur = fresh.first(where: { $0.id == c.id }) else {
+                vm.error = "Не удалось обновить сумму чаевых — проверьте интернет и повторите"
+                return
+            }
+            vm.error = nil
+            vm.couriers = fresh
+            let now = cur.tipsOwed ?? 0
+            if now <= 0 {
+                vm.error = "Долг по чаевым уже закрыт — выплачивать нечего"
+                return
+            }
+            if now != before {
+                let was = Money.rub(before)
+                let nowText = Money.rub(now)
+                tipsNote = "Сумма изменилась: было \(was), сейчас \(nowText). "
+            } else {
+                tipsNote = ""
+            }
+            confirmTips = cur
+        }
     }
 
     private func settle(_ c: Courier) {

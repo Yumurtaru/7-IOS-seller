@@ -323,6 +323,14 @@ struct DashboardView: View {
     /// Только ненулевые; null (нет права) — строки нет.
     private func attentionRows(_ a: DashboardAttention) -> [AttentionRow] {
         var rows: [AttentionRow] = []
+        // Круг Д: стоп приёма — выше остальных; сервер поля не прислал — по wallet_low, как раньше.
+        let blocked = a.ordersBlocked == true
+        if blocked {
+            let text = session.can("finance")
+                ? "Приём заказов остановлен — пополните кошелёк"
+                : "Приём заказов остановлен — обратитесь к владельцу"
+            rows.append(AttentionRow(id: "orders_blocked", text: text, target: .wallet))
+        }
         if let n = a.lateNew, n > 0 {
             rows.append(AttentionRow(id: "late_new", text: "Новые без ответа дольше нормы: \(n)", target: .orders))
         }
@@ -335,7 +343,7 @@ struct DashboardView: View {
         if let n = a.reviewsNoReply, n > 0 {
             rows.append(AttentionRow(id: "reviews_no_reply", text: "Отзывы без ответа: \(n)", target: .reviews))
         }
-        if let n = a.walletLow, n > 0 {
+        if !blocked, let n = a.walletLow, n > 0 {
             rows.append(AttentionRow(id: "wallet_low", text: "Мало денег на кошельке", target: .wallet))
         }
         return rows

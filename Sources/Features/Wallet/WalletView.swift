@@ -310,7 +310,7 @@ struct WalletView: View {
                                 .font(.footnote).foregroundColor(Brand.red)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        if d.ordersBlocked == true { blockedBanner } else if d.low == true { lowBalanceBanner }
+                        if d.ordersBlocked == true { blockedBanner(d) } else if d.low == true { lowBalanceBanner(d) }
                         balanceCard(d)
                         if let msg = vm.successMessage {
                             HStack(spacing: 8) {
@@ -355,7 +355,7 @@ struct WalletView: View {
                 vm.topupSheetOpen = false
                 vm.presentPending()
             }) {
-                TopupSheet(vm: vm)
+                TopupSheet(vm: vm, suggested: vm.data?.topupNeed)
             }
             .sheet(item: $vm.shareFile) { file in
                 ShareSheet(items: [file.url])
@@ -380,13 +380,13 @@ struct WalletView: View {
         }
     }
 
-    private var lowBalanceBanner: some View {
+    private func lowBalanceBanner(_ d: WalletData) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundColor(.white)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Низкий баланс").font(.subheadline.weight(.bold)).foregroundColor(.white)
-                Text("Комиссия списывается с кошелька. При уходе в минус приём заказов остановится — пополните заранее.")
+                Text(Self.lowBalanceText(d))
                     .font(.caption).foregroundColor(.white.opacity(0.9))
             }
         }
@@ -398,12 +398,12 @@ struct WalletView: View {
 
     /// Приём заказов уже остановлен. Текст выше обещает это заранее — здесь
     /// говорим прямо, что оно случилось, и что именно продолжает работать.
-    private var blockedBanner: some View {
+    private func blockedBanner(_ d: WalletData) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "pause.circle.fill").foregroundColor(.white)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Приём заказов остановлен").font(.subheadline.weight(.bold)).foregroundColor(.white)
-                Text("Кошелёк ушёл в минус. Заказы с сайта и приложений не приходят; касса и киоск работают. Пополните кошелёк — приём включится сразу.")
+                Text(Self.blockedText(d))
                     .font(.caption).foregroundColor(.white.opacity(0.9))
             }
         }
@@ -411,6 +411,23 @@ struct WalletView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Brand.red)
         .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    /// Текст «низкого баланса» — по фактическому порогу стопа (block_below); блокировка выключена — без обещания стопа.
+    private static func lowBalanceText(_ d: WalletData) -> String {
+        guard let bb = d.blockBelow else { return "Комиссия списывается с кошелька — пополните заранее." }
+        let thr = Money.rub(bb)
+        if bb == 0 { return "Комиссия списывается с кошелька. При уходе в минус приём заказов остановится — пополните заранее." }
+        return "Комиссия списывается с кошелька. При балансе ниже \(thr) приём заказов остановится — пополните заранее."
+    }
+
+    /// Текст стопа приёма: сколько пополнить (block_below − balance), без «ушёл в минус» при ненулевом пороге.
+    private static func blockedText(_ d: WalletData) -> String {
+        let head = (d.blockBelow ?? 0) == 0 ? "Кошелёк ушёл в минус." : "Баланс ниже допустимого."
+        let tail = "Заказы с сайта и приложений не приходят; касса и киоск работают."
+        guard let need = d.topupNeed else { return "\(head) \(tail) Пополните кошелёк — приём включится сразу." }
+        let sum = Money.rub(need)
+        return "\(head) \(tail) Пополните минимум на \(sum) — приём включится сразу."
     }
 
     private func balanceCard(_ d: WalletData) -> some View {
@@ -429,7 +446,7 @@ struct WalletView: View {
                     HStack {
                         Text("Тариф «\(plan.name ?? "—")»")
                         Spacer()
-                        Text(Money.rub(plan.priceMonthly) + "/мес")
+                        Text(Self.planPriceText(plan))
                     }
                     .font(.caption)
                     .foregroundColor(Brand.muted)
@@ -451,6 +468,14 @@ struct WalletView: View {
                 }
             }
         }
+    }
+
+    /// Бесплатный тариф — «бесплатно» (как на Android), а не «0 ₽/мес».
+    private static func planPriceText(_ plan: WalletPlan) -> String {
+        let price = plan.priceMonthly ?? 0
+        if price <= 0 { return "бесплатно" }
+        let sum = Money.rub(price)
+        return "\(sum)/мес"
     }
 
     private var cancelTopupTitle: String {
@@ -624,9 +649,12 @@ struct WalletView: View {
 // ── Пополнение ───────────────────────────────────────────────────────────────
 struct TopupSheet: View {
     @ObservedObject var vm: WalletViewModel
+    /// Недостающая до открытия приёма сумма (block_below − balance); nil — не в стопе.
+    var suggested: Decimal?
     @Environment(\.dismiss) private var dismiss
 
-    @State private var amountText = "1000"
+    @State private var amountText = ""
+    @State private var seeded = false
     @State private var method = "card_online"
     @State private var isSubmitting = false
     @State private var localError: String?
@@ -685,10 +713,25 @@ struct TopupSheet: View {
             .background(Brand.bg.ignoresSafeArea())
             .navigationTitle("Пополнение")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { seedAmount() }
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) { Button("Отмена") { dismiss() } }
             }
         }
+    }
+
+    /// Сумма по умолчанию: при стопе приёма — не меньше недостающей (целые рубли вверх), иначе 1000.
+    private func seedAmount() {
+        guard !seeded else { return }
+        seeded = true
+        var base: Decimal = 1000
+        if let need = suggested, need > 0 {
+            var src = need
+            var up = Decimal()
+            NSDecimalRound(&up, &src, 0, .up)
+            base = max(up, minTopup)
+        }
+        amountText = NSDecimalNumber(decimal: base).stringValue
     }
 
     @MainActor private func submit() async {

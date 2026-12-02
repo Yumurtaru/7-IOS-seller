@@ -149,7 +149,7 @@ struct GiftCardsView: View {
                     // Без полного свайпа: длинный жест сразу гасил оплаченную
                     // карту клиента (обратно не включить) — только кнопкой.
                     .swipeActions(allowsFullSwipe: false) {
-                        if card.isActive && canMoney {
+                        if card.canDeactivate && canMoney {
                             Button(role: .destructive) {
                                 deactivateTarget = card
                             } label: {
@@ -254,7 +254,7 @@ private struct GiftCardRow: View {
 
     private var color: Color {
         switch card.status ?? "" {
-        case "active": return Brand.green
+        case "active": return card.isExpiredByDate ? Brand.red : Brand.green
         case "used":   return Brand.muted
         default:       return Brand.amber
         }
@@ -296,7 +296,7 @@ private struct GiftCardCreateSheet: View {
                         // Не число / ноль: «Выпустить» оставалась серой без объяснения.
                         Text("Номинал — число больше нуля, например 500.").foregroundColor(Brand.red)
                     } else {
-                        Text("Код карты сгенерирует сервер — задать свой нельзя, коды должны быть уникальными.")
+                        Text("Код карты сгенерирует сервер — задать свой нельзя. Карту принимает только касса этого заведения — в других заведениях Yumurta она не действует.")
                     }
                 }
                 .listRowBackground(Brand.card)

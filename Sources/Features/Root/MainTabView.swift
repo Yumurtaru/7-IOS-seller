@@ -150,6 +150,8 @@ struct MainTabView: View {
         // приложение было свёрнуто, не появлялся в бейдже до перезапуска.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             Task { await session.refreshShops() }
+            // Круг Д: права и точка могли измениться, пока приложение было свёрнуто (не чаще раза в минуту).
+            session.refreshAccessOnForeground()
             // Регистрация push-токена не прошла (сервер был недоступен, сессию продлили
             // позже) — после долгого фона пробуем ещё раз, а не ждём перезапуска.
             Task { if !PushManager.shared.serverRegistered { await PushManager.shared.registerIfPossible() } }
