@@ -59,8 +59,12 @@ extension API {
         try await put("api/v1/seller/couriers/settings", body: ["fee_per_order": "\(fee)"], as: CourierFeeSettings.self)
     }
 
-    func settleCourierTips(courierId: Int) async throws -> CourierTipsSettleAck {
-        try await post("api/v1/seller/couriers/\(courierId)/tips-settle", as: CourierTipsSettleAck.self)
+    /// expected — сумма, которую продавец видел в окне (круг И): изменилась — 409 amount_changed + errors.current_amount.
+    /// nil — ключ не уходит, как раньше. Отказ приходит APIDetailedError.
+    func settleCourierTips(courierId: Int, expected: Decimal? = nil) async throws -> CourierTipsSettleAck {
+        var body: [String: Any?] = [:]
+        if let e = expected, e > 0 { body["expected_amount"] = "\(e)" }
+        return try await postDetailed("api/v1/seller/couriers/\(courierId)/tips-settle", body: body, as: CourierTipsSettleAck.self)
     }
 
     func courierHandovers() async throws -> [CourierHandover] {

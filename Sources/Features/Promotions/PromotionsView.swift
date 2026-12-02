@@ -222,8 +222,9 @@ struct PromotionRow: View {
     }
 
     private var periodText: String {
-        let from = promo.startsAt.map { "с \(DateFmt.shortPeriod($0))" }
-        let to = promo.endsAt.map { "до \(DateFmt.shortPeriod($0))" }
+        // Круг И: starts_at_ts/ends_at_ts (ISO с поясом города) — показываем часы города как есть.
+        let from = promo.startsAt.map { "с \(DateFmt.cityWallOr(promo.startsAtTs, $0))" }
+        let to = promo.endsAt.map { "до \(DateFmt.cityWallOr(promo.endsAtTs, $0))" }
         return [from, to].compactMap { $0 }.joined(separator: " ")
     }
 }

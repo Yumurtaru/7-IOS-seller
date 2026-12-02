@@ -19,6 +19,8 @@ final class CourierMoneyModel: ObservableObject {
     @Published var busy = false
     @Published var error: String?
     @Published var notice: String?
+    /// Круг И: сервер ответил 409 amount_changed — сумма чаевых успела измениться, нужно переспросить.
+    @Published var tipsAmountChanged = false
     // Окна ввода (CourierMoneyAlerts).
     @Published var editingFee = false
     @Published var feeText = ""
@@ -79,8 +81,12 @@ final class CourierMoneyModel: ObservableObject {
         error = nil; notice = nil
         busy = true; defer { busy = false }
         do {
-            let ack = try await API.shared.settleCourierTips(courierId: c.id)
+            let ack = try await API.shared.settleCourierTips(courierId: c.id, expected: c.tipsOwed)
             notice = "Выплата отмечена: \(Money.rub(ack.amount ?? c.tipsOwed ?? 0))"
+            return true
+        } catch let e as APIDetailedError where e.code == "amount_changed" {
+            // Сумма изменилась, пока окно было открыто: не выплачиваем вслепую — экран перечитает и спросит заново.
+            tipsAmountChanged = true
             return true
         } catch {
             self.error = error.localizedDescription

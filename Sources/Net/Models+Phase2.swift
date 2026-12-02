@@ -220,6 +220,9 @@ struct Promotion: Decodable, Identifiable {
     @LenientBool var archived: Bool?
     var startsAt: String?
     var endsAt: String?
+    /// Круг И: те же границы ISO со смещением города (starts_at_ts/ends_at_ts) — для показа. Старый сервер — nil.
+    @LenientString var startsAtTs: String?
+    @LenientString var endsAtTs: String?
     @LenientInt var priority: Int?
     @LenientBool var stackable: Bool?
     var audience: String?           // all | new | segment | birthday | loyalty_tier | referral
@@ -249,6 +252,8 @@ struct Promotion: Decodable, Identifiable {
         case isActive = "is_active"
         case startsAt = "starts_at"
         case endsAt = "ends_at"
+        case startsAtTs = "starts_at_ts"
+        case endsAtTs = "ends_at_ts"
         case audienceValue = "audience_value"
         case conditionLogic = "condition_logic"
         case modeScope = "mode_scope"
@@ -362,6 +367,8 @@ struct PromoCode: Decodable, Identifiable {
     @LenientInt var maxUses: Int?
     @LenientInt var usedCount: Int?
     var expiresAt: String?
+    /// Круг И: срок ISO со смещением города (expires_at_ts) — точнее строки без пояса. Старый сервер — nil.
+    @LenientString var expiresAtTs: String?
     @LenientBool var isActive: Bool?
     /// Сколько раз один клиент может применить код (null/0 — без ограничения). Старый сервер — nil.
     @LenientInt var perClientLimit: Int?
@@ -373,12 +380,18 @@ struct PromoCode: Decodable, Identifiable {
         case maxUses = "max_uses"
         case usedCount = "used_count"
         case expiresAt = "expires_at"
+        case expiresAtTs = "expires_at_ts"
         case isActive = "is_active"
     }
     var promoId: Int { id ?? 0 }
+    /// Круг И: срок для показа и сравнения — expires_at_ts (с поясом), иначе прежний expires_at.
+    var expiresBest: String? {
+        if let t = expiresAtTs, !t.isEmpty { return t }
+        return expiresAt
+    }
     /// Срок вышел (expires_at в прошлом).
     var isExpired: Bool {
-        guard let e = expiresAt, !e.isEmpty, let d = DateFmt.parse(e) else { return false }
+        guard let e = expiresBest, !e.isEmpty, let d = DateFmt.parse(e) else { return false }
         return d < Date()
     }
     /// Лимит использований выбран (used_count >= max_uses).

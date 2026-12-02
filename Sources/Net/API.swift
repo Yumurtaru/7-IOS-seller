@@ -472,6 +472,11 @@ final class API {
         for (k, v) in errs {
             if let s = v as? String { out[k] = s }
             else if let n = v as? NSNumber { out[k] = n.stringValue }
+            // Круг И: список объектов (errors.bookings[]) — строкой JSON под ключом «<имя>_json».
+            else if let arr = v as? [[String: Any]], !arr.isEmpty, JSONSerialization.isValidJSONObject(arr),
+                    let d = try? JSONSerialization.data(withJSONObject: arr), let js = String(data: d, encoding: .utf8) {
+                out[k + "_json"] = js
+            }
         }
         return out
     }
@@ -645,6 +650,11 @@ final class API {
 
     func delete<T: Decodable>(_ path: String, as type: T.Type) async throws -> T {
         try await send(makeRequest("DELETE", path), as: type)
+    }
+
+    /// Круг И: DELETE, отказ которого нужен с кодом и полями (409 has_future_bookings у услуги).
+    func deleteDetailed<T: Decodable>(_ path: String, as type: T.Type) async throws -> T {
+        try await perform(makeRequest("DELETE", path), as: type, detailed: true)
     }
 
     /// DELETE с параметрами запроса (П-92: history=keep|purge у товара).

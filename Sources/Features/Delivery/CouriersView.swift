@@ -301,6 +301,11 @@ struct CouriersView: View {
         confirmTips = nil
         Task { @MainActor in
             if await money.settleTips(c) { await vm.load() }
+            // Круг И: 409 amount_changed — показываем новую сумму и спрашиваем заново.
+            if money.tipsAmountChanged {
+                money.tipsAmountChanged = false
+                askSettle(c)
+            }
         }
     }
 

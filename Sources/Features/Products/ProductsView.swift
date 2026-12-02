@@ -852,12 +852,29 @@ struct ProductRow: View {
 
     private var stopText: String {
         guard stopDetail else { return "Стоп" }
+        if let ts = product.stopUntilTs, let t = Self.cityUntilText(ts) { return "В стопе до \(t)" }
         if let until = product.stopUntil, !until.isEmpty { return "В стопе до " + Self.untilText(until) }
         return "В стопе"
     }
 
     /// Время сервера (МСК) в поясе телефона, как на экране «Стоп-лист»:
     /// сегодня — «ЧЧ:ММ», другой день — дата и время.
+    /// П-98 №4: stop_until_ts — «стенное» время города заведения: сегодня — «ЧЧ:ММ», иначе дата и время.
+    static func cityUntilText(_ ts: String) -> String? {
+        let t = ts.trimmingCharacters(in: .whitespaces)
+        guard t.count >= 19, t.contains("T") else { return nil }
+        let wallStr = String(t.prefix(19)).replacingOccurrences(of: "T", with: " ")
+        let full = DateFmt.wall(wallStr)
+        if full.isEmpty { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = ShopTime.current
+        f.dateFormat = "yyyy-MM-dd"
+        let today = f.string(from: Date())
+        if String(t.prefix(10)) == today { return String(t.dropFirst(11).prefix(5)) }
+        return full
+    }
+
     static func untilText(_ s: String) -> String {
         guard let d = DateFmt.parse(s) else { return DateFmt.time(s) }
         return Calendar.current.isDate(d, inSameDayAs: Date()) ? DateFmt.time(s) : DateFmt.short(s)
@@ -865,7 +882,7 @@ struct ProductRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            RemoteImage(path: product.photo, size: 52, fit: true)
+            RemoteImage(path: (product.photoThumb?.isEmpty == false) ? product.photoThumb : product.photo, size: 52, fit: true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(product.name ?? "Товар")
                     .font(.subheadline.weight(.medium))

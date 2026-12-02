@@ -398,8 +398,13 @@ struct OrderSummary: Decodable, Identifiable {
     /// Аудит 01.12: «ЧЧ:ММ» брони по часам города и «бронь ещё держится». Старый сервер — nil (как раньше).
     @LenientString var reserveUntilHm: String?
     @LenientBool var reserveActive: Bool?
+    /// Круг И: запись на услугу (у неё свой цикл в «Записях») и непрочитанные сообщения покупателя. Старый сервер — nil.
+    @LenientBool var isAppointment: Bool?
+    @LenientInt var chatUnread: Int?
 
     enum CodingKeys: String, CodingKey {
+        case isAppointment = "is_appointment"
+        case chatUnread = "chat_unread"
         case reserveUntil = "reserve_until"
         case reserveCode = "reserve_code"
         case reserveUntilHm = "reserve_until_hm"
@@ -524,8 +529,15 @@ struct OrderDetail: Decodable {
     @LenientBool var noCall: Bool?
     /// П-94.19: «будет готов» — ISO со смещением города или nil (ключ всегда; старый сервер — nil).
     @LenientString var readyAt: String?
+    /// Круг И: запись на услугу; чат доступен (false — заказ без покупателя); непрочитанные сообщения. Старый сервер — nil.
+    @LenientBool var isAppointment: Bool?
+    @LenientBool var chatEnabled: Bool?
+    @LenientInt var chatUnread: Int?
 
     enum CodingKeys: String, CodingKey {
+        case isAppointment = "is_appointment"
+        case chatEnabled = "chat_enabled"
+        case chatUnread = "chat_unread"
         case cashback
         case noCall = "no_call"
         case readyAt = "ready_at"
@@ -899,6 +911,10 @@ struct ProductSummary: Decodable, Identifiable {
     var unit: String?
     /// Стоп до (время сервера, «Y-m-d H:i:s»); null при stopped — бессрочно.
     var stopUntil: String?
+    /// П-98 №4: срок стопа моментом ISO со смещением города заведения. Старый сервер — nil.
+    var stopUntilTs: String?
+    /// П-98 №11: превью 200 px рядом с photo. Нет/null — берём photo.
+    var photoThumb: String?
     /// ВВ (сайт А819): скрыт модератором площадки + причина. Ключей нет (старый сервер) — nil.
     @LenientBool var moderationHidden: Bool?
     var moderationReason: String?
@@ -919,6 +935,8 @@ struct ProductSummary: Decodable, Identifiable {
         case stockQty = "stock_qty"
         case stockMin = "stock_min"
         case stopUntil = "stop_until"
+        case stopUntilTs = "stop_until_ts"
+        case photoThumb = "photo_thumb"
     }
     var productId: Int { id ?? 0 }
 }
@@ -1036,9 +1054,13 @@ struct SellerCategory: Decodable, Identifiable, Hashable {
     /// 1 — дробное количество, 0 — штучный, nil — не задано (нужно для проверки оптовых ступеней).
     // Сервер шлёт 0/1 (справка: целое), в части ответов — логическое: @LenientBool понимает оба.
     @LenientBool var qtyFractional: Bool?
+    /// 3 уровня категорий: глубина 1…3 и настоящий родитель. Старый сервер — nil.
+    @LenientInt var depth: Int?
+    @LenientInt var treeParentId: Int?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, slug, image
+        case id, name, slug, image, depth
+        case treeParentId = "tree_parent_id"
         case parentId = "parent_id"
         case isActive = "is_active"
         case sortOrder = "sort_order"
@@ -1781,15 +1803,16 @@ extension KeyedDecodingContainer {
 }
 
 extension Array where Element == SellerCategory {
-    /// Дерево для выбора: родитель, за ним его подкатегории. Порядок внутри уровня
-    /// как пришёл с сервера; категория с пропавшим родителем стоит среди верхних.
+    /// Дерево для выбора до трёх уровней: родитель, за ним его подкатегории, за ними — 3-й уровень.
+    /// Порядок внутри уровня как пришёл с сервера; категория с пропавшим (платформенным)
+    /// родителем стоит среди верхних. depth — 0, 1, 2. Петли в parent_id не зацикливают.
     func treeOrdered() -> [(cat: SellerCategory, depth: Int)] {
         var ids = Set<Int>()
         for c in self { ids.insert(c.categoryId) }
         var kids: [Int: [SellerCategory]] = [:]
         var roots: [SellerCategory] = []
         for c in self {
-            let pid = c.parentId ?? 0
+            let pid = c.nodeParent
             if pid > 0 && pid != c.categoryId && ids.contains(pid) {
                 kids[pid, default: []].append(c)
             } else {
@@ -1797,10 +1820,16 @@ extension Array where Element == SellerCategory {
             }
         }
         var out: [(cat: SellerCategory, depth: Int)] = []
-        for r in roots {
-            out.append((cat: r, depth: 0))
-            for k in kids[r.categoryId] ?? [] { out.append((cat: k, depth: 1)) }
+        var seen = Set<Int>()
+        func walk(_ c: SellerCategory, _ depth: Int) {
+            if seen.contains(c.categoryId) { return }
+            seen.insert(c.categoryId)
+            out.append((cat: c, depth: min(depth, 2)))
+            for k in kids[c.categoryId] ?? [] { walk(k, depth + 1) }
         }
+        for r in roots { walk(r, 0) }
+        // Остаток (замкнутая петля): не теряем из выбора.
+        for c in self where !seen.contains(c.categoryId) { walk(c, 0) }
         return out
     }
 }
@@ -1808,6 +1837,6 @@ extension Array where Element == SellerCategory {
 extension SellerCategory {
     /// Подпись в списках выбора: подкатегория — «— Название».
     func treeLabel(depth: Int) -> String {
-        (depth > 0 ? "— " : "") + (name ?? "—")
+        String(repeating: "— ", count: max(0, depth)) + (name ?? "—")
     }
 }

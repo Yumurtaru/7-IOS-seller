@@ -695,6 +695,12 @@ struct OrderRow: View {
                 if order.paymentStatus == "paid" {
                     StatusBadge(text: "Оплачен", color: Brand.green)
                 }
+                // Круг И: непрочитанные сообщения покупателя в чате заказа.
+                if let unread = order.chatUnread, unread > 0 {
+                    Label(String(unread), systemImage: "bubble.left.fill")
+                        .foregroundColor(Brand.red)
+                        .accessibilityLabel("Новых сообщений: \(unread)")
+                }
                 // паритет с Android: возврат и «Наличные у курьера» видны прямо в ленте,
                 // а не только в карточке заказа.
                 if order.paymentStatus == "refunded" || order.paymentStatus == "awaiting_courier_cash" {

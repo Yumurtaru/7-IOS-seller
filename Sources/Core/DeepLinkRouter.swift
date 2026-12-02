@@ -240,7 +240,8 @@ final class DeepLinkRouter: ObservableObject {
         // П-28.1: push жилья продавцу (новая бронь, отмена) — вкладка «Брони»
         // (у жилья это вкладка заказов). Открыть конкретную бронь экран пока
         // не умеет — открываем список. Другой магазин уже переключён выше (shop_id).
-        case "lodging_booking_new", "lodging_booking_cancelled":
+        // Круг И: lodging_unmarked — «заезд не отмечен» (screen=lodging_bookings, booking_id) — тот же список броней.
+        case "lodging_booking_new", "lodging_booking_cancelled", "lodging_unmarked":
             if Session.shared.shopType == "lodging" { requestedTab = "orders" }
         // Заявка на длительную аренду — «Ещё» → «Длительная аренда».
         case "lodging_long_request":
@@ -262,7 +263,8 @@ final class DeepLinkRouter: ObservableObject {
                 requestedTab = "more"
             }
         // П-28.2: новый отзыв (одобрен модератором) — «Ещё» → «Отзывы».
-        case "new_review":
+        // Круг И: review_status (отзыв отклонён модератором) — тот же раздел «Отзывы».
+        case "new_review", "review_status":
             openSection = "reviews"
             requestedTab = "more"
         // Не удался автоплатёж подписки — вкладка «Кошелёк» (нет права finance — вкладки нет, MainTabView гасит переход).
@@ -270,6 +272,10 @@ final class DeepLinkRouter: ObservableObject {
         case "subscription_failed", "wallet_blocked", "wallet_low", "wallet_topup":
             requestedTab = "wallet"
         // Товар скрыт модератором — карточка товара (у услуг и жилья карточки товара нет — только вкладка).
+        // Круг И: shop_status (статус заведения изменён модератором: status, reason) — «Настройки магазина».
+        case "shop_status":
+            openSection = "shop_settings"
+            requestedTab = "more"
         case "product_hidden":
             if Session.shared.shopType != "service" && Session.shared.shopType != "lodging",
                let p = productId, p > 0 { openProductId = p }
@@ -324,6 +330,8 @@ final class DeepLinkRouter: ObservableObject {
             if screen == "lodging_bookings" && Session.shared.shopType == "lodging" {
                 requestedTab = "orders"
             }
+            // Круг И: push без type, но с screen=wallet — «Кошелёк».
+            if screen == "wallet" { requestedTab = "wallet" }
         default:
             break
         }

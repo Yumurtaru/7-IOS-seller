@@ -63,9 +63,17 @@ final class CategoriesViewModel: ObservableObject {
     /// А1432: сервер знает округление опта (прислал rounding хотя бы у одной) — как на Android.
     var serverHasRounding: Bool { items.contains { $0.wholesale?.rounding != nil } }
 
-    /// Категории верхнего уровня (кроме самой редактируемой) — варианты родителя.
-    func parentOptions(excluding id: Int) -> [ProductCategory] {
-        items.filter { ($0.parentId ?? 0) <= 0 && $0.categoryId != id }.sorted(by: Self.before)
+    /// Варианты родителя (до трёх уровней): только категории 1-го и 2-го уровня, без самой
+    /// редактируемой и её потомков, без пунктов, где глубина родителя + высота поддерева > 3.
+    /// Порядок — как в дереве витрины.
+    func parentOptions(excluding id: Int) -> [CategoryParentOption] {
+        var allowed: [Int: CategoryParentOption] = [:]
+        for o in CategoryTreeLogic.parentOptions(items, editingId: id) { allowed[o.id] = o }
+        var out: [CategoryParentOption] = []
+        for row in tree {
+            if let o = allowed[row.cat.categoryId] { out.append(o) }
+        }
+        return out
     }
 
     func hasChildren(_ id: Int) -> Bool {
@@ -281,9 +289,15 @@ struct CategoriesView: View {
             }
             Button("Отмена", role: .cancel) { deleting = nil }
         } message: { c in
-            Text("Товары останутся в каталоге — они просто окажутся без категории."
-                 + (vm.childCount(c.categoryId) > 0 ? " Подкатегории станут категориями верхнего уровня." : ""))
+            Text(deleteMessage(c))
         }
+    }
+
+    /// Круг И: сервер поднимает подкатегории к родителю удаляемой.
+    private func deleteMessage(_ c: ProductCategory) -> String {
+        let base = "Товары останутся в каталоге — они просто окажутся без категории."
+        if vm.childCount(c.categoryId) > 0 { return base + " Подкатегории перейдут на уровень выше." }
+        return base
     }
 
     private func categoryRow(_ row: CategoryTreeRow) -> some View {
@@ -327,7 +341,7 @@ struct CategoriesView: View {
             .contentShape(Rectangle())
             .onTapGesture { sheet = .edit(c) }
             .accessibilityAddTraits(.isButton)
-            if row.depth == 0 {
+            if row.depth <= 1 {
                 Button { sheet = .create(parent: c.categoryId) } label: {
                     Image(systemName: "folder.badge.plus").frame(width: 44, height: 44).contentShape(Rectangle())
                 }
@@ -366,7 +380,7 @@ struct CategoriesView: View {
             .tint(Brand.amber)
             Button { sheet = .cover(c) } label: { Label("Обложка", systemImage: "photo") }
                 .tint(Brand.accent)
-            if row.depth == 0 {
+            if row.depth <= 1 {
                 Button { sheet = .create(parent: c.categoryId) } label: {
                     Label("Подкатегория", systemImage: "folder.badge.plus")
                 }
@@ -403,7 +417,7 @@ private struct CategoryEditSheet: View {
     @State var name: String
     @State var sortOrder: Int?
     let initialParent: Int
-    let parentOptions: [ProductCategory]
+    let parentOptions: [CategoryParentOption]
     let hasChildren: Bool
     let busy: Bool
     /// (название, порядок, родитель). Родитель: nil — не менялся; 0 — «Нет»; >0 — id.
@@ -430,7 +444,7 @@ private struct CategoryEditSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     init(title: String, name: String, sortOrder: Int?, initialParent: Int,
-         parentOptions: [ProductCategory], hasChildren: Bool, busy: Bool,
+         parentOptions: [CategoryParentOption], hasChildren: Bool, busy: Bool,
          wholesale: CategoryWholesale?, canPrice: Bool,
          onSave: @escaping (String, Int?, Int?, [String: Any]?) async -> String?) {
         self.title = title
@@ -622,15 +636,14 @@ private struct CategoryEditSheet: View {
                     Picker("Родительская категория", selection: $parentId) {
                         Text("Нет (верхний уровень)").tag(0)
                         ForEach(parentOptions) { p in
-                            Text(p.name ?? "—").tag(p.categoryId)
+                            Text(verbatim: (p.depth > 1 ? "— " : "") + (p.cat.name ?? "—")).tag(p.cat.categoryId)
                         }
                     }
-                    .disabled(hasChildren)
                 } footer: {
                     if let e = fieldError, !e.isEmpty {
                         Text(e).foregroundColor(.red)
                     } else if hasChildren {
-                        Text("У категории есть подкатегории — она может быть только верхнего уровня")
+                        Text("У категории есть подкатегории: вложить её можно, только если вместе с ними получится не больше трёх уровней")
                     }
                 }
                 .listRowBackground(Brand.card)

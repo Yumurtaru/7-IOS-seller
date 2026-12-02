@@ -260,7 +260,7 @@ struct PromoCodeRow: View {
             HStack(spacing: 8) {
                 if let min = promo.minOrder, min > 0 { Text("от \(Money.rub(min))") }
                 Text(usedText)
-                if let exp = promo.expiresAt, !exp.isEmpty { Text("до \(DateFmt.shortShop(exp))") }
+                if let exp = promo.expiresBest, !exp.isEmpty { Text("до \(DateFmt.shortShop(exp))") }
             }
             .font(.caption)
             .foregroundColor(Brand.muted)
@@ -375,7 +375,7 @@ private struct PromoCodeCreateSheet: View {
         if let m = p.minOrder, m > 0 { minOrderText = NSDecimalNumber(decimal: m).stringValue }
         if let u = p.maxUses, u > 0 { maxUsesText = String(u) }
         if let c = p.perClientLimit, c > 0 { perClientText = String(c) }
-        if let e = p.expiresAt, !e.isEmpty, let d = DateFmt.parse(e) {
+        if let e = p.expiresBest, !e.isEmpty, let d = DateFmt.parse(e) {
             hasExpiry = true
             expiresAt = DateFmt.shopWall(d)
         }
@@ -395,7 +395,7 @@ private struct PromoCodeCreateSheet: View {
         if newMax != (promo.maxUses ?? 0) { fields["max_uses"] = newMax }
         let newPer = Int(perClientText.filter { !$0.isWhitespace }) ?? 0
         if newPer != (promo.perClientLimit ?? 0) { fields["per_client_limit"] = newPer }
-        let oldDate: Date? = (promo.expiresAt ?? "").isEmpty ? nil : DateFmt.parse(promo.expiresAt).map { DateFmt.shopWall($0) }
+        let oldDate: Date? = (promo.expiresBest ?? "").isEmpty ? nil : DateFmt.parse(promo.expiresBest).map { DateFmt.shopWall($0) }
         let newDate: Date? = hasExpiry ? expiresAt : nil
         var dateChanged = (oldDate == nil) != (newDate == nil)
         if let o = oldDate, let nd = newDate, abs(o.timeIntervalSince(nd)) >= 60 { dateChanged = true }

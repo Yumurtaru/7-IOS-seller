@@ -26,6 +26,9 @@ struct ProductCategory: Decodable, Identifiable {
     let roundingMode: String?
     /// А1331: опт категории. Старый сервер ключа не шлёт — nil (секцию в форме не показываем).
     @LenientObject var wholesale: CategoryWholesale?
+    /// 3 уровня категорий: глубина 1…3 и настоящий родитель. Старый сервер — nil.
+    @LenientInt var depth: Int?
+    @LenientInt var treeParentId: Int?
 
     var categoryId: Int { id ?? 0 }
 
@@ -40,7 +43,8 @@ struct ProductCategory: Decodable, Identifiable {
         case qtyPresets = "qty_presets"
         case markupPercent = "markup_percent"
         case roundingMode = "rounding_mode"
-        case wholesale
+        case wholesale, depth
+        case treeParentId = "tree_parent_id"
     }
 }
 

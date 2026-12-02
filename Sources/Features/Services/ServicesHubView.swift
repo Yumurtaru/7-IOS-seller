@@ -191,11 +191,21 @@ final class ServicesViewModel: ObservableObject {
     func remove(_ service: ServiceItem) async {
         error = nil
         do {
-            try await API.shared.deleteService(id: service.serviceId)
+            let ack = try await API.shared.deleteServiceDetailed(id: service.serviceId)
             await load()
+            if ack.archived { notice = "Услуга перенесена в архив" }
         } catch {
-            self.error = error.localizedDescription
+            self.error = Self.removeErrorText(error)
         }
+    }
+
+    /// Круг И: 409 has_future_bookings — текст сервера и список будущих записей.
+    private static func removeErrorText(_ error: Error) -> String {
+        guard let e = error as? APIDetailedError, e.code == "has_future_bookings" else { return error.localizedDescription }
+        let lines = FutureBookingLine.parse(e.extras["bookings_json"]).map { $0.text }.filter { !$0.isEmpty }
+        if lines.isEmpty { return e.message }
+        let list = lines.prefix(10).joined(separator: "\n")
+        return "\(e.message)\n\(list)"
     }
 }
 
