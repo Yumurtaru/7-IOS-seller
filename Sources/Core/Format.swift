@@ -167,6 +167,44 @@ enum DateFmt {
         return f
     }()
 
+    // ── Сроки акций и промокодов ────────────────────────────────────────────────
+    // Сервер (PromoEngine::periodOk) считает «…00:00:00» и «…23:59:59» границей ДНЯ
+    // по дате города, а не моментом по МСК: такие значения не переводим по поясу.
+
+    /// Значение оканчивается на « 00:00:00» или « 23:59:59» (граница дня).
+    static func isDayBoundary(_ s: String?) -> Bool {
+        guard let t = s?.trimmingCharacters(in: .whitespaces), t.count >= 19 else { return false }
+        return t.hasSuffix(" 00:00:00") || t.hasSuffix(" 23:59:59")
+    }
+
+    /// Разбор срока акции/промокода: граница дня — как есть (часы устройства), остальное — МСК → телефон.
+    static func parsePeriod(_ s: String?) -> Date? {
+        if isDayBoundary(s), let t = s?.trimmingCharacters(in: .whitespaces),
+           let d = wallDateTime.date(from: t) { return d }
+        return parse(s)
+    }
+
+    /// Как short(), но граница дня показывается без сдвига по поясу.
+    static func shortPeriod(_ s: String?) -> String {
+        guard isDayBoundary(s), let d = parsePeriod(s) else { return short(s) }
+        return (isThisYear(d) ? shortOut : shortYearOut).string(from: d)
+    }
+
+    /// Строка для сервера: 00:00 → «…00:00:00», 23:59 → «…23:59:59» по часам устройства
+    /// без перевода; прочее время — по Москве.
+    static func stampPeriod(_ d: Date) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        let h = c.hour ?? -1, m = c.minute ?? -1
+        if h == 0 && m == 0 {
+            return wallDateTime.string(from: Calendar.current.startOfDay(for: d))
+        }
+        if h == 23 && m == 59 {
+            let day = ymd(d)
+            return "\(day) 23:59:59"
+        }
+        return serverDateTime.string(from: d)
+    }
+
     /// "2 июля" для дат без времени; другой год — "2 июля 2027".
     static func day(_ s: String?) -> String {
         guard let date = parse(s) else { return (s.map(isZeroDate) ?? false) ? "" : (s ?? "") }

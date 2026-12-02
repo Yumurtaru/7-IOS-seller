@@ -24,11 +24,17 @@ final class DashboardViewModel: ObservableObject {
     private var lastOkAt = Date.distantPast
     private var lastOkKey = ""
 
+    /// Отметка «заказы изменились»: ставится после смены статуса/отмены заказа.
+    private(set) static var ordersChangedAt = Date.distantPast
+    static func markOrdersChanged() { ordersChangedAt = Date() }
+
     /// Повторный вход на «Сводку» в пределах 60 с с теми же магазином и периодом не перечитывает.
     /// Новый заказ, возврат из фона и «потянуть вниз» обновляют как раньше.
     func loadIfStale() async {
         let key = "\(Session.shared.activeShopId ?? 0)|\(period)"
-        if data != nil, key == lastOkKey, Date().timeIntervalSince(lastOkAt) < 60 { return }
+        // Действие с заказом (принять/готов/выдан/отменить) после последней загрузки — пропускать нельзя.
+        let changed = Self.ordersChangedAt >= lastLoadStart
+        if data != nil, key == lastOkKey, !changed, Date().timeIntervalSince(lastOkAt) < 60 { return }
         await load()
     }
 

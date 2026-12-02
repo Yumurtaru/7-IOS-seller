@@ -27,13 +27,9 @@ final class PromoCodesViewModel: ObservableObject {
         }
     }
 
-    /// "yyyy-MM-dd HH:mm:ss" по Москве — как ждёт сервер.
+    /// "yyyy-MM-dd HH:mm:ss": по Москве, кроме границ дня (00:00 / 23:59 → …:00:00 / …:59:59 как есть).
     static func stamp(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "Europe/Moscow")
-        return f.string(from: d)
+        DateFmt.stampPeriod(d)
     }
 
     /// Включить / выключить код (PUT is_active). Выключение сервер разрешает с правом promotions.delete.
@@ -263,7 +259,7 @@ struct PromoCodeRow: View {
             HStack(spacing: 8) {
                 if let min = promo.minOrder, min > 0 { Text("от \(Money.rub(min))") }
                 Text(usedText)
-                if let exp = promo.expiresAt, !exp.isEmpty { Text("до \(DateFmt.short(exp))") }
+                if let exp = promo.expiresAt, !exp.isEmpty { Text("до \(DateFmt.shortPeriod(exp))") }
             }
             .font(.caption)
             .foregroundColor(Brand.muted)
@@ -373,7 +369,7 @@ private struct PromoCodeCreateSheet: View {
         if let m = p.minOrder, m > 0 { minOrderText = NSDecimalNumber(decimal: m).stringValue }
         if let u = p.maxUses, u > 0 { maxUsesText = String(u) }
         if let c = p.perClientLimit, c > 0 { perClientText = String(c) }
-        if let e = p.expiresAt, !e.isEmpty, let d = DateFmt.parse(e) {
+        if let e = p.expiresAt, !e.isEmpty, let d = DateFmt.parsePeriod(e) {
             hasExpiry = true
             expiresAt = d
         }
@@ -393,7 +389,7 @@ private struct PromoCodeCreateSheet: View {
         if newMax != (promo.maxUses ?? 0) { fields["max_uses"] = newMax }
         let newPer = Int(perClientText.filter { !$0.isWhitespace }) ?? 0
         if newPer != (promo.perClientLimit ?? 0) { fields["per_client_limit"] = newPer }
-        let oldDate: Date? = (promo.expiresAt ?? "").isEmpty ? nil : DateFmt.parse(promo.expiresAt)
+        let oldDate: Date? = (promo.expiresAt ?? "").isEmpty ? nil : DateFmt.parsePeriod(promo.expiresAt)
         let newDate: Date? = hasExpiry ? expiresAt : nil
         var dateChanged = (oldDate == nil) != (newDate == nil)
         if let o = oldDate, let nd = newDate, abs(o.timeIntervalSince(nd)) > 60 { dateChanged = true }

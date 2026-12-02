@@ -68,7 +68,7 @@ final class OrderDetailViewModel: ObservableObject {
         isActing = true
         actingKey = status
         actionError = nil
-        defer { isActing = false; actingKey = nil }
+        defer { isActing = false; actingKey = nil; DashboardViewModel.markOrdersChanged() }
         do {
             _ = try await API.shared.setOrderStatus(id: orderId, status: status, prepMinutes: prepMinutes)
             await load()
@@ -191,7 +191,7 @@ final class OrderDetailViewModel: ObservableObject {
         isActing = true
         actingKey = "cancel"
         actionError = nil
-        defer { isActing = false; actingKey = nil }
+        defer { isActing = false; actingKey = nil; DashboardViewModel.markOrdersChanged() }
         do {
             _ = try await API.shared.cancelOrder(id: orderId, reason: reason, cashRefused: cashRefused)
             await load()
@@ -676,7 +676,9 @@ struct OrderDetailView: View {
     /// Кнопка смены статуса. «Принять»/«Готовится» (не бронь жилья) сначала спрашивают срок
     /// «Будет готов через N мин» (П-94.19); «Без срока» — прежний запрос без prep_minutes.
     private func statusButton(_ status: String) -> some View {
-        let asksPrep = status == "accepted" && vm.order?.lodging == nil
+        // Предзаказ (preorder_at) готовят ко времени — срок «через N мин» не спрашиваем.
+        let isPreorder = !(vm.order?.preorderAt ?? "").isEmpty
+        let asksPrep = status == "accepted" && vm.order?.lodging == nil && !isPreorder
         return Button {
             if asksPrep { prepPickStatus = status } else { runStatus(status, prep: nil) }
         } label: {

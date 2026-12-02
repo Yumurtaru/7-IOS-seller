@@ -83,6 +83,9 @@ final class PromotionEditViewModel: ObservableObject {
     @Published var startsAt = Date()
     @Published var hasEnd = false
     @Published var endsAt = Date()
+    /// Даты при загрузке: starts_at/ends_at уходят только если поле изменили.
+    private var loadedStart: Date?
+    private var loadedEnd: Date?
     @Published var priority = 0
     @Published var stackable = false
     @Published var audience = "all"
@@ -119,8 +122,8 @@ final class PromotionEditViewModel: ObservableObject {
         descriptionText = p.description ?? ""
         isActive = p.isActive ?? false
         loadedActive = isActive
-        if let s = p.startsAt, let d = DateFmt.parse(s) { hasStart = true; startsAt = d }
-        if let e = p.endsAt, let d = DateFmt.parse(e) { hasEnd = true; endsAt = d }
+        if let s = p.startsAt, let d = DateFmt.parsePeriod(s) { hasStart = true; startsAt = d; loadedStart = d }
+        if let e = p.endsAt, let d = DateFmt.parsePeriod(e) { hasEnd = true; endsAt = d; loadedEnd = d }
         priority = p.priority ?? 0
         stackable = p.stackable ?? false
         audience = p.audience ?? "all"
@@ -170,6 +173,11 @@ final class PromotionEditViewModel: ObservableObject {
         if isCondition { conditions.append(part) } else { rewards.append(part) }
     }
 
+    private static func periodChanged(has: Bool, now: Date, loaded: Date?) -> Bool {
+        guard let old = loaded else { return has }
+        return !has || abs(old.timeIntervalSince(now)) > 60
+    }
+
     func save() async -> Bool {
         // Кнопка гаснет только к следующему кадру: два быстрых тапа запускали
         // два save() — новая акция создавалась дважды.
@@ -204,16 +212,10 @@ final class PromotionEditViewModel: ObservableObject {
         }
         saving = true
         defer { saving = false }
-        let serverFmt = DateFormatter()
-        serverFmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        serverFmt.locale = Locale(identifier: "en_US_POSIX")
-        serverFmt.timeZone = TimeZone(identifier: "Europe/Moscow")
         var fields: [String: Any?] = [
             "name": trimmed,
             "description": descriptionText.isEmpty ? nil : descriptionText,
             "is_active": isActive ? 1 : 0,
-            "starts_at": hasStart ? serverFmt.string(from: startsAt) : nil,
-            "ends_at": hasEnd ? serverFmt.string(from: endsAt) : nil,
             "priority": priority,
             "stackable": stackable ? 1 : 0,
             "audience": audience,
@@ -222,6 +224,19 @@ final class PromotionEditViewModel: ObservableObject {
             "conditions": conditions.map { ["type": $0.type, "config": $0.config] },
             "rewards": rewards.map { ["type": $0.type, "config": $0.config] },
         ]
+        // Даты: при правке — только изменённые (неизменная граница дня не должна
+        // «ехать» по поясу); снятая дата — явный null.
+        if promotionId == nil {
+            if hasStart { fields["starts_at"] = DateFmt.stampPeriod(startsAt) }
+            if hasEnd { fields["ends_at"] = DateFmt.stampPeriod(endsAt) }
+        } else {
+            if Self.periodChanged(has: hasStart, now: startsAt, loaded: loadedStart) {
+                if hasStart { fields["starts_at"] = DateFmt.stampPeriod(startsAt) } else { fields["starts_at"] = NSNull() }
+            }
+            if Self.periodChanged(has: hasEnd, now: endsAt, loaded: loadedEnd) {
+                if hasEnd { fields["ends_at"] = DateFmt.stampPeriod(endsAt) } else { fields["ends_at"] = NSNull() }
+            }
+        }
         // Лимиты: «1 000» раньше не отправлялось вовсе. Пусто при правке —
         // явный null (лимит снят), иначе ключ выпадал и старый лимит оставался.
         for (raw, key, label) in [(usageLimit, "usage_limit", "Лимит использований"),
@@ -243,7 +258,7 @@ final class PromotionEditViewModel: ObservableObject {
         // Правка: снятые даты, пустое описание и аудитория — явный null, иначе
         // nil выпадал из тела, и выключенная «Дата окончания» оставалась.
         if promotionId != nil {
-            for key in ["description", "starts_at", "ends_at", "audience_value"] {
+            for key in ["description", "audience_value"] {
                 if let v = fields[key], v == nil { fields[key] = NSNull() }
             }
         }

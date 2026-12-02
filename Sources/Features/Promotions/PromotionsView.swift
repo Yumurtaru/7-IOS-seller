@@ -222,8 +222,8 @@ struct PromotionRow: View {
     }
 
     private var periodText: String {
-        let from = promo.startsAt.map { "с \(DateFmt.short($0))" }
-        let to = promo.endsAt.map { "до \(DateFmt.short($0))" }
+        let from = promo.startsAt.map { "с \(DateFmt.shortPeriod($0))" }
+        let to = promo.endsAt.map { "до \(DateFmt.shortPeriod($0))" }
         return [from, to].compactMap { $0 }.joined(separator: " ")
     }
 }
