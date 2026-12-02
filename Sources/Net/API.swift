@@ -352,7 +352,8 @@ actor TokenRefresher {
             req.httpBody = try? JSONSerialization.data(withJSONObject: ["refresh_token": refresh])
             guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return .transient }
             let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            if status == 401 || status == 403 { return .invalid }
+            // Как Android (RefreshReply): только 401 — токен отвергнут. 403 бывает от WAF/прокси — временный сбой.
+            if status == 401 { return .invalid }
             guard status == 200,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   (json["success"] as? Bool) == true,

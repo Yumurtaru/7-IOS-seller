@@ -27,9 +27,10 @@ final class PromoCodesViewModel: ObservableObject {
         }
     }
 
-    /// "yyyy-MM-dd HH:mm:ss": по Москве, кроме границ дня (00:00 / 23:59 → …:00:00 / …:59:59 как есть).
+    /// Срок кода: выбранные в пикере часы — часы заведения; уходит ISO-8601 с явным смещением
+    /// (сервер переводит в МСК, где и проверяет `expires_at > NOW()`).
     static func stamp(_ d: Date) -> String {
-        DateFmt.stampPeriod(d)
+        DateFmt.stampShop(d)
     }
 
     /// Включить / выключить код (PUT is_active). Выключение сервер разрешает с правом promotions.delete.
@@ -259,7 +260,7 @@ struct PromoCodeRow: View {
             HStack(spacing: 8) {
                 if let min = promo.minOrder, min > 0 { Text("от \(Money.rub(min))") }
                 Text(usedText)
-                if let exp = promo.expiresAt, !exp.isEmpty { Text("до \(DateFmt.shortPeriod(exp))") }
+                if let exp = promo.expiresAt, !exp.isEmpty { Text("до \(DateFmt.shortShop(exp))") }
             }
             .font(.caption)
             .foregroundColor(Brand.muted)
@@ -320,7 +321,7 @@ private struct PromoCodeCreateSheet: View {
     @State private var minOrderText = ""
     @State private var maxUsesText = ""
     @State private var hasExpiry = false
-    @State private var expiresAt = Date().addingTimeInterval(30 * 86400)
+    @State private var expiresAt = DateFmt.shopWall(Date().addingTimeInterval(30 * 86400))   // часы заведения
     @State private var sending = false
 
     /// Скидка 0 (или 0 %) давала «рабочий» код без скидки, процент больше 100 —
@@ -369,9 +370,9 @@ private struct PromoCodeCreateSheet: View {
         if let m = p.minOrder, m > 0 { minOrderText = NSDecimalNumber(decimal: m).stringValue }
         if let u = p.maxUses, u > 0 { maxUsesText = String(u) }
         if let c = p.perClientLimit, c > 0 { perClientText = String(c) }
-        if let e = p.expiresAt, !e.isEmpty, let d = DateFmt.parsePeriod(e) {
+        if let e = p.expiresAt, !e.isEmpty, let d = DateFmt.parse(e) {
             hasExpiry = true
-            expiresAt = d
+            expiresAt = DateFmt.shopWall(d)
         }
     }
 
@@ -389,7 +390,7 @@ private struct PromoCodeCreateSheet: View {
         if newMax != (promo.maxUses ?? 0) { fields["max_uses"] = newMax }
         let newPer = Int(perClientText.filter { !$0.isWhitespace }) ?? 0
         if newPer != (promo.perClientLimit ?? 0) { fields["per_client_limit"] = newPer }
-        let oldDate: Date? = (promo.expiresAt ?? "").isEmpty ? nil : DateFmt.parsePeriod(promo.expiresAt)
+        let oldDate: Date? = (promo.expiresAt ?? "").isEmpty ? nil : DateFmt.parse(promo.expiresAt).map { DateFmt.shopWall($0) }
         let newDate: Date? = hasExpiry ? expiresAt : nil
         var dateChanged = (oldDate == nil) != (newDate == nil)
         if let o = oldDate, let nd = newDate, abs(o.timeIntervalSince(nd)) > 60 { dateChanged = true }
@@ -427,7 +428,7 @@ private struct PromoCodeCreateSheet: View {
                     Toggle("Срок действия", isOn: $hasExpiry).tint(Brand.accent)
                     if hasExpiry {
                         // Прошедшая дата создавала уже просроченный код.
-                        DatePicker("Действует до", selection: $expiresAt, in: (editing == nil ? Date() : Date.distantPast)...,
+                        DatePicker("Действует до", selection: $expiresAt, in: (editing == nil ? DateFmt.shopWall(Date()) : Date.distantPast)...,
                                    displayedComponents: [.date, .hourAndMinute])
                     }
                 }

@@ -231,7 +231,9 @@ final class Session: ObservableObject {
         PushManager.shared.markPendingUnbind(push, send: serverLogout)   // при serverLogout=false отвязку уже ведёт pushUnregister
         API.clearCookies()
         API.clearTempFiles()
-        ChatDrafts.clearAll()   // черновики чатов заказов прежнего аккаунта
+        // Черновики чатов заказов: только при своём «Выйти»; при истёкшей сессии (signOutNotice задан)
+        // вернётся тот же человек — набранный ответ не теряем (сутки, как и прежде).
+        if signOutNotice == nil { ChatDrafts.clearAll() }
         UserDefaults.standard.removeObject(forKey: "seller_user")
         UserDefaults.standard.removeObject(forKey: "seller_permissions")
         UserDefaults.standard.removeObject(forKey: "seller_role_name")

@@ -68,6 +68,75 @@ final class ProductEditViewModel: ObservableObject {
     /// Имя, цена, старая цена и статус на сервере при загрузке — чтобы отличить «продали штуку» от чужой правки.
     private var coreLoaded: String?
     private var conflictRetried = false
+    /// Значения полей формы, как они на сервере (загрузка / последнее сохранение / слияние при 409):
+    /// по ним видно, какие поля продавец НЕ трогал, — их при 409 product_changed подменяем свежими.
+    private var formBaseline: [String: String]?
+
+    /// Строки формы по ключам (те же строки, что кладёт load()).
+    private func formSnapshot() -> [String: String] {
+        var m: [String: String] = [
+            "name": name, "description": descriptionText,
+            "category": categoryId.map { "\($0)" } ?? "",
+            "price": price, "price_old": priceOld, "article": article, "barcode": barcode,
+            "tags": tags.joined(separator: "\u{1F}"), "allergens": allergens.joined(separator: "\u{1F}"),
+        ]
+        if !moderationHidden { m["status"] = status }
+        for (k, v) in extrasNow() { m[k] = v }
+        return m
+    }
+
+    private static let conflictLabels: [(String, String)] = [
+        ("name", "название"), ("description", "описание"), ("category", "категория"), ("price", "цена"),
+        ("price_old", "старая цена"), ("status", "видимость"), ("article", "артикул"), ("barcode", "штрихкод"),
+        ("tags", "теги"), ("allergens", "аллергены"), ("type", "тип"), ("unit", "единица"), ("weight", "вес"),
+        ("calories", "калории"), ("proteins", "белки"), ("fats", "жиры"), ("carbs", "углеводы"),
+    ]
+
+    /// Положить в форму значение поля `k` из свежей карточки сервера.
+    private func setForm(_ k: String, from p: ProductDetail) {
+        switch k {
+        case "name": name = p.name ?? ""
+        case "description": descriptionText = p.description ?? ""
+        case "category": categoryId = p.categoryId
+        case "price": price = p.price.map { "\($0)" } ?? ""
+        case "price_old": priceOld = p.priceOld.map { "\($0)" } ?? ""
+        case "status": status = p.status ?? "active"
+        case "article": article = p.article ?? ""
+        case "barcode": barcode = p.barcode ?? ""
+        case "tags": tags = p.tags ?? []
+        case "allergens": allergens = p.allergens ?? []
+        case "type": type = p.type ?? "product"
+        case "unit": unit = p.unit ?? ""
+        case "weight": weight = p.weight.map { "\($0)" } ?? ""
+        case "calories": calories = p.calories.map { "\($0)" } ?? ""
+        case "proteins": proteins = p.proteins.map { "\($0)" } ?? ""
+        case "fats": fats = p.fats.map { "\($0)" } ?? ""
+        case "carbs": carbs = p.carbs.map { "\($0)" } ?? ""
+        default: break
+        }
+    }
+
+    /// 409 product_changed с чужой правкой: нетронутые продавцом поля берём у сервера, тронутые оставляем.
+    /// Возвращает подписи подменённых полей (для сообщения).
+    private func mergeFresh(_ fresh: ProductDetail) -> [String] {
+        let base = formBaseline ?? [:]
+        let cur = formSnapshot()
+        var changed: [String] = []
+        for (k, label) in Self.conflictLabels {
+            guard let b = base[k], let c = cur[k], c == b else { continue }   // нет базы или поле тронуто — не трогаем
+            setForm(k, from: fresh)
+            let now = formSnapshot()[k] ?? ""
+            if now != b { changed.append(label) }
+            formBaseline?[k] = now
+            if Self.extraKeys.contains(k) { extrasLoaded?[k] = now }
+        }
+        if let a = availLoaded, a == isAvailable, let fa = fresh.isAvailable, fa != a {
+            isAvailable = fa
+            changed.append("в наличии")
+        }
+        availLoaded = fresh.isAvailable ?? availLoaded
+        return changed
+    }
 
     private static func core(_ p: ProductDetail) -> String {
         "\(p.name ?? "")|\(p.price.map { "\($0)" } ?? "")|\(p.priceOld.map { "\($0)" } ?? "")|\(p.status ?? "")"
@@ -270,6 +339,7 @@ final class ProductEditViewModel: ObservableObject {
             coreLoaded = Self.core(p)
             conflictRetried = false
             extrasLoaded = extrasNow()
+            formBaseline = formSnapshot()
             isMarked = p.isMarked ?? false
             photos = p.photos ?? []
             serverSentTiers = p.priceTiers != nil
@@ -531,7 +601,12 @@ final class ProductEditViewModel: ObservableObject {
             guard let id = productId else { return await create(body) }
             try await API.shared.saveProduct(id: id, fields: body)
             // Новая метка версии: своя же правка меняет updated_at, следующее «Сохранить» не должно упереться в неё.
-            if updatedAtLoaded != nil, let fresh = try? await API.shared.product(id: id) { updatedAtLoaded = fresh.updatedAt }
+            if updatedAtLoaded != nil, let fresh = try? await API.shared.product(id: id) {
+                updatedAtLoaded = fresh.updatedAt
+                coreLoaded = Self.core(fresh)
+            }
+            formBaseline = formSnapshot()   // на сервере теперь то, что ушло
+            conflictRetried = false
             purchaseLoaded = purchasePrice
             receiptLoaded = receiptNow
             // Теперь на сервере то, что ушло (не ушло — то же, что было).
@@ -550,6 +625,13 @@ final class ProductEditViewModel: ObservableObject {
                         conflictRetried = true
                         return await save()
                     }
+                    // Чужая правка: нетронутые поля — свежие с сервера, ваши правки остаются в форме.
+                    let changed = mergeFresh(fresh)
+                    coreLoaded = Self.core(fresh)
+                    conflictRetried = false
+                    let what = changed.isEmpty ? "" : " (обновлено: \(changed.joined(separator: ", ")))"
+                    self.error = "Товар изменили в другом месте\(what). Ваши правки остались в форме — проверьте данные и сохраните ещё раз"
+                    return false
                 }
                 self.error = "Товар изменился — обновлено. Проверьте данные и сохраните ещё раз"
                 return false

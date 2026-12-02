@@ -37,6 +37,7 @@ final class ReturnDetailViewModel: ObservableObject {
         defer { isActing = false }
         do {
             let ack = try await API.shared.approveReturn(id: returnId, amount: amount, method: method, note: note)
+            DashboardViewModel.markOrdersChanged()   // выручка на «Сводке» — за вычетом возвратов
             if let d = ack.deducted, d > 0 {
                 notice = "Клиент уже потратил \(Money.rub(d)) кешбэка/баллов с этого заказа — они вычтены. К возврату: \(Money.rub(ack.amount))."
             } else if let req = amount, let paid = ack.amount, paid < req {
@@ -106,6 +107,7 @@ final class ReturnDetailViewModel: ObservableObject {
         defer { isActing = false }
         do {
             try await API.shared.rejectReturn(id: returnId, reason: reason)
+            DashboardViewModel.markOrdersChanged()
             await load()
             return true
         } catch {

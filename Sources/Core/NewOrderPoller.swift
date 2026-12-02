@@ -120,6 +120,17 @@ final class NewOrderPoller: ObservableObject {
         timer = nil
     }
 
+    private static func isConnectivityError(_ error: Error) -> Bool {
+        if let e = error as? APIError {
+            switch e {
+            case .network, .timeout: return true
+            case .http(let c): return c >= 500
+            default: return false
+            }
+        }
+        return error is URLError
+    }
+
     func tick() async {
         let my = epoch
         tickInFlightEpoch = my
@@ -140,6 +151,9 @@ final class NewOrderPoller: ObservableObject {
             guard my == epoch else { return }
             // Отмена (уход в фон) — не сбой связи.
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+            // Как на Android (isConnectivityError): сбой связи — только нет сети/таймаут/5xx.
+            // 403 (права сняли), 429, 4xx и ошибка разбора — не «нет связи».
+            guard Self.isConnectivityError(error) else { return }
             failStreak += 1
             // Связь пропала подтверждённо (второй сбой подряд) — разово вибрация,
             // чтобы заметили и без взгляда на экран.

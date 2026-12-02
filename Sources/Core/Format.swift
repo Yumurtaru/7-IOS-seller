@@ -205,6 +205,46 @@ enum DateFmt {
         return serverDateTime.string(from: d)
     }
 
+    // ── Сроки ПРОМОКОДОВ ────────────────────────────────────────────────────────
+    // Сервер хранит срок кода моментом по МСК и проверяет `expires_at > NOW()`; дата без
+    // времени → 23:59:59 МСК, строка с явным смещением переводится в МСК. Границы дня
+    // у кодов нет (она только у акций). Показываем в поясе ЗАВЕДЕНИЯ, шлём с явным смещением.
+
+    /// Срок кода для списка: момент (МСК/ISO) → «d MMM, HH:mm» по часам заведения.
+    static func shortShop(_ s: String?) -> String {
+        guard let date = parse(s) else { return short(s) }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ru_RU")
+        f.timeZone = ShopTime.current
+        f.dateFormat = isThisYear(date) ? "d MMM, HH:mm" : "d MMM yyyy, HH:mm"
+        return f.string(from: date)
+    }
+
+    /// Момент → Date, у которого «стенные» часы устройства равны часам заведения
+    /// (для DatePicker, который показывает время в поясе устройства).
+    static func shopWall(_ date: Date) -> Date {
+        var shopCal = Calendar(identifier: .gregorian)
+        shopCal.timeZone = ShopTime.current
+        let c = shopCal.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        return Calendar.current.date(from: c) ?? date
+    }
+
+    /// Обратно: выбранные в DatePicker «стенные» часы — это часы заведения; строка для сервера
+    /// «yyyy-MM-dd'T'HH:mm:ss±HH:MM». 23:59 → …:59, иначе секунды 00.
+    static func stampShop(_ wall: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: wall)
+        var shopCal = Calendar(identifier: .gregorian)
+        shopCal.timeZone = ShopTime.current
+        var dc = c
+        dc.second = (c.hour == 23 && c.minute == 59) ? 59 : 0
+        let moment = shopCal.date(from: dc) ?? wall
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = ShopTime.current
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ssXXX"
+        return f.string(from: moment)
+    }
+
     /// "2 июля" для дат без времени; другой год — "2 июля 2027".
     static func day(_ s: String?) -> String {
         guard let date = parse(s) else { return (s.map(isZeroDate) ?? false) ? "" : (s ?? "") }

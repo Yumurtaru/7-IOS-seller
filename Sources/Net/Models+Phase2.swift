@@ -378,7 +378,7 @@ struct PromoCode: Decodable, Identifiable {
     var promoId: Int { id ?? 0 }
     /// Срок вышел (expires_at в прошлом).
     var isExpired: Bool {
-        guard let e = expiresAt, !e.isEmpty, let d = DateFmt.parsePeriod(e) else { return false }
+        guard let e = expiresAt, !e.isEmpty, let d = DateFmt.parse(e) else { return false }
         return d < Date()
     }
     /// Лимит использований выбран (used_count >= max_uses).

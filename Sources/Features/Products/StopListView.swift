@@ -195,7 +195,7 @@ struct StopListView: View {
                         if let reason = item.reason, !reason.isEmpty {
                             Text(reason).font(.caption).foregroundColor(Brand.muted)
                         }
-                        if let until = item.until, !until.isEmpty {
+                        if let until = (item.untilTs ?? "").isEmpty ? item.until : item.untilTs, !until.isEmpty {
                             StatusBadge(text: "до \(DateFmt.short(until))", color: Brand.amber)
                         }
                         // АY: остаток — по часам сервера (until_in_sec), а не телефона.

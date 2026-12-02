@@ -67,7 +67,7 @@ struct MoreView: View {
                 if pushSection == "security" {
                     SecurityView()
                 } else if pushSection == "reservations" {
-                    ReservationsView()
+                    ReservationsView(fromPush: true)
                 } else if pushSection == "support" {
                     ShopSupportView()
                 } else if pushSection == "reviews" {

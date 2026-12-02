@@ -1085,9 +1085,12 @@ struct StopListItem: Decodable, Identifiable {
     var byName: String?
     /// АY (сайт А616): сколько секунд осталось по часам СЕРВЕРА; null — без срока.
     @LenientInt var untilInSec: Int?
+    /// П-94 п.18: срок ISO-8601 с поясом города; нет поля (старый сервер) — берём `until`.
+    @LenientString var untilTs: String?
 
     enum CodingKeys: String, CodingKey {
         case id, reason, until
+        case untilTs = "until_ts"
         case productId = "product_id"
         case modifierId = "modifier_id"
         case createdAt = "created_at"

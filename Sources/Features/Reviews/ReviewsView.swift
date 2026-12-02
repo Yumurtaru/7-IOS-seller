@@ -81,6 +81,7 @@ final class ReviewsViewModel: ObservableObject {
         error = nil
         do {
             try await API.shared.replyToReview(id: review.reviewId, text: text)
+            DashboardViewModel.markOrdersChanged()   // «Отзывы без ответа» на «Сводке»
             await load()  // как раньше: ответ на отзыв из хвоста иначе не появился бы
             return true
         } catch {

@@ -103,6 +103,7 @@ final class OrderDetailViewModel: ObservableObject {
         defer { isActing = false; actingKey = nil }
         do {
             _ = try await API.shared.serveCourse(id: orderId, course: course)
+            DashboardViewModel.markOrdersChanged()
             await load()
             return true
         } catch is CancellationError {
@@ -127,6 +128,7 @@ final class OrderDetailViewModel: ObservableObject {
         do {
             let res = try await API.shared.editOrderItems(id: orderId, rev: rev,
                                                           reason: reason.isEmpty ? nil : reason, lines: lines)
+            DashboardViewModel.markOrdersChanged()   // сумма и выручка «Сегодня» изменились
             // Сервер предупреждает: заказ уже оплачен и сумма уменьшилась —
             // разницу клиенту нужно вернуть отдельно (сама она не вернётся).
             if res.paidWarning == true {
@@ -389,7 +391,11 @@ struct OrderDetailView: View {
     private func kcDone(_ note: String?, _ err: String?) {
         vm.actionNotice = note
         vm.actionError = err
-        Task { await vm.load(); onChanged?() }
+        Task { @MainActor in
+            DashboardViewModel.markOrdersChanged()
+            await vm.load()
+            onChanged?()
+        }
     }
 
     private var poolPollKey: String {

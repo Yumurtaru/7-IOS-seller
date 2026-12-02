@@ -124,6 +124,11 @@ final class ReservationsViewModel: ObservableObject {
     /// Круг Б: итог действия с депозитом («Ссылка скопирована», «Депозит возвращён гостю»).
     @Published var notice: String?
 
+    /// `showAllDates` — открыли из push «Бронь стола»: бронь может быть на другой день, поэтому «Все даты».
+    init(showAllDates: Bool = false) {
+        if showAllDates { dayMode = .all }
+    }
+
     enum DayMode: String, CaseIterable {
         case today, tomorrow, pick, all
         var title: String {
@@ -383,7 +388,10 @@ enum ReservationText {
 }
 
 struct ReservationsView: View {
-    @StateObject private var vm = ReservationsViewModel()
+    @StateObject private var vm: ReservationsViewModel
+    init(fromPush: Bool = false) {
+        _vm = StateObject(wrappedValue: ReservationsViewModel(showAllDates: fromPush))
+    }
     /// Паритет с Android: «Отклонить»/«Отменить»/«Не пришли» — с подтверждением.
     /// Кнопка стоит вплотную к «Подтвердить», и промах отклонял бронь гостя без возврата.
     @State private var confirmAction: ReservationPendingAction?
