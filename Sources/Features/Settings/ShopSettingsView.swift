@@ -419,6 +419,7 @@ struct ShopSettingsView: View {
             notificationsSection
             feedbackSection
             CityReserveSettingsSection()
+            BuyerMessagesSettingsSection()
         }
         .scrollContentBackground(.hidden)
         .background(Brand.bg.ignoresSafeArea())

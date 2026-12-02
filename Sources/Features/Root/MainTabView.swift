@@ -25,10 +25,12 @@ struct MainTabView: View {
     @State private var tab = "dashboard"
     /// Непрочитанные ответы поддержки площадки — в бейдже вкладки «Ещё».
     @ObservedObject private var supportUnread = ShopSupportUnreadStore.shared
+    /// Круг Н: непрочитанные сообщения покупателей — тоже в бейдже «Ещё».
+    @ObservedObject private var buyerUnread = BuyerMessagesUnreadStore.shared
 
     /// Бейдж «Ещё»: возвраты на рассмотрении + непрочитанное от поддержки.
     private var moreBadge: Int {
-        (session.activeShop?.pendingReturns ?? 0) + supportUnread.unread
+        (session.activeShop?.pendingReturns ?? 0) + supportUnread.unread + buyerUnread.badge
     }
 
     private var isService: Bool { session.shopType == "service" }
@@ -144,6 +146,8 @@ struct MainTabView: View {
             poller.start()
             // А66: бейдж «Техподдержка» — при запуске и после смены магазина (не чаще раза в минуту).
             Task { @MainActor in ShopSupportUnreadStore.shared.refreshIfStale() }
+            // Круг Н: значок «Сообщения покупателей» (GET /api/seller/live → shop_chat).
+            Task { @MainActor in BuyerMessagesUnreadStore.shared.refreshIfStale() }
         }
         // Бейдж возвратов на «Ещё» берётся из списка магазинов, а его
         // перечитывал только экран «Возвраты»: новый возврат, пришедший, пока

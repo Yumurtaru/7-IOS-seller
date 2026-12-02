@@ -22,6 +22,9 @@ final class DeepLinkRouter: ObservableObject {
     @Published var openPoolCallId: Int?
     /// Push product_hidden (товар скрыт модератором): открыть карточку товара. Забирает ProductsView.
     @Published var openProductId: Int?
+    /// Круг Н (П-103): push shop_message (_aud=seller) — переписка покупателя с заведением по thread_id.
+    /// Забирает экран «Сообщения покупателей».
+    @Published var openBuyerThreadId: Int?
 
     private init() {}
 
@@ -63,6 +66,7 @@ final class DeepLinkRouter: ObservableObject {
         requestedTab = nil; openOrderId = nil; openChatForOrderId = nil; openReturnId = nil; openSection = nil
         openPoolCallId = nil
         openProductId = nil
+        openBuyerThreadId = nil
         pendingPush = nil   // выход или смена магазина: отложенный тап не оставляем
     }
 
@@ -101,6 +105,10 @@ final class DeepLinkRouter: ObservableObject {
             return true
         case "order_chat", "reservation":
             return !hasShop
+        // Круг Н: shop_message — и покупателю, и заведению. Сервер вырезает _aud перед отправкой, поэтому
+        // push заведения отличает только shop_type; сюда относится только покупательский (без shop_type).
+        case "shop_message":
+            return str("shop_type") == nil
         case "":
             // Без type: у продавца это kind=approval и screen=lodging_bookings — их не трогаем.
             guard str("kind") == nil else { return false }
@@ -140,6 +148,9 @@ final class DeepLinkRouter: ObservableObject {
             ?? userInfo["product_id"] as? Int
         let docId = (userInfo["doc_id"] as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
             ?? userInfo["doc_id"] as? Int
+        // Круг Н: shop_message — id переписки (строкой).
+        let threadId = (userInfo["thread_id"] as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            ?? userInfo["thread_id"] as? Int
 
         // П-21.1: push без type — переход по ключу screen (бронь жилья).
         let screen = userInfo["screen"] as? String
@@ -151,14 +162,14 @@ final class DeepLinkRouter: ObservableObject {
 
         // П-28.1/2: у push жилья и отзывов свой id (booking_id, review_id) — два
         // разных уведомления подряд не должны считаться одним повтором.
-        let extraId = "\(userInfo["booking_id"] ?? "")|\(userInfo["review_id"] ?? "")|\(userInfo["call_id"] ?? "")|\(userInfo["event"] ?? "")"
+        let extraId = "\(userInfo["booking_id"] ?? "")|\(userInfo["review_id"] ?? "")|\(userInfo["call_id"] ?? "")|\(userInfo["event"] ?? "")|\(userInfo["thread_id"] ?? "")"
         let key = "\(type ?? "")|\(screen ?? "")|\(orderId ?? 0)|\(returnId ?? 0)|\(shopId ?? 0)|\(extraId)"
         if key == lastPushKey, Date().timeIntervalSince(lastPushAt) < 5 { return }
         lastPushKey = key
         lastPushAt = Date()
 
         guard let sid = shopId else {
-            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId, docId: docId, action: action); return
+            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId, docId: docId, action: action, threadId: threadId); return
         }
         // Push другого магазина (ответ на заявку №17): сначала переключаем
         // магазин — иначе заказ открывался в чужом и был «не найден».
@@ -197,14 +208,14 @@ final class DeepLinkRouter: ObservableObject {
                 await s.switchShop(to: sid)
                 guard s.activeShopId == sid else { return }   // не переключилось — ошибку покажет bootError
             }
-            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId, docId: docId, action: action)
+            route(type: type, orderId: orderId, returnId: returnId, screen: screen, callId: callId, productId: productId, docId: docId, action: action, threadId: threadId)
         }
     }
 
     /// Сначала «полезная нагрузка», вкладка — последней: подписчики видят её целиком.
     /// Неизвестный type (и push без перехода: approval, пустой data) — просто
     /// открытое приложение.
-    private func route(type: String?, orderId: Int?, returnId: Int?, screen: String? = nil, callId: Int? = nil, productId: Int? = nil, docId: Int? = nil, action: String? = nil) {
+    private func route(type: String?, orderId: Int?, returnId: Int?, screen: String? = nil, callId: Int? = nil, productId: Int? = nil, docId: Int? = nil, action: String? = nil, threadId: Int? = nil) {
         switch type {
         // А58/П-21.1: «курьер не смог доставить» (order_returned), отмена заказа
         // и сбой передачи на кассу — тоже про конкретный заказ: открываем его.
@@ -236,6 +247,12 @@ final class DeepLinkRouter: ObservableObject {
         // выше). Прежний тип "support" (обращение покупателя) не трогаем.
         case "support_message":
             openSection = "support"
+            requestedTab = "more"
+        // Круг Н (П-103): покупатель написал заведению — «Ещё» → «Сообщения покупателей» → переписка.
+        // Без права «Заказы» MoreView гасит переход (раздела нет).
+        case "shop_message":
+            openBuyerThreadId = (threadId ?? 0) > 0 ? threadId : nil
+            openSection = "buyer_messages"
             requestedTab = "more"
         // П-28.1: push жилья продавцу (новая бронь, отмена) — вкладка «Брони»
         // (у жилья это вкладка заказов). Открыть конкретную бронь экран пока

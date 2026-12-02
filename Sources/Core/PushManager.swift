@@ -107,7 +107,8 @@ final class PushManager: ObservableObject {
         // П-94.3: покупатель ответил на замену товара (answer: accepted|rejected|expired) — заказ.
         case "order_substitution_answer":
             return .newOrder
-        case "order_chat", "support_message": return .chat
+        // Круг Н: shop_message (покупатель написал заведению) — тоже чат.
+        case "order_chat", "support_message", "shop_message": return .chat
         default: return .other
         }
     }

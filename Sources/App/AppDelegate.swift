@@ -149,6 +149,19 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 }
             }
         }
+        // Круг Н (П-103): покупатель написал заведению (_aud=seller) — значок раздела и список обновляются
+        // сразу, открытая переписка забирает новое без баннера (он гасится ниже), даже при выключенном тумблере чата.
+        if (info["type"] as? String) == "shop_message", !DeepLinkRouter.isBuyerPush(info) {
+            let rawThread = info["thread_id"]
+            let threadId = (rawThread as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? rawThread as? Int
+            Task { @MainActor in
+                BuyerMessagesUnreadStore.shared.forceRefresh()
+                NotificationCenter.default.post(name: .buyerMessagesPush, object: nil)
+                if let threadId, let live = BuyerChatViewModel.liveOnScreen, live.threadId == threadId {
+                    live.pollNow()
+                }
+            }
+        }
         let category = PushManager.shared.category(forType: info["type"] as? String,
                                                    kind: info["kind"] as? String)
         guard PushManager.shared.isEnabled(category) else { completionHandler([]); return }
@@ -168,6 +181,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 if let oid, let live = OrderChatViewModel.liveOnScreen, live.orderId == oid {
                     // Круг Л: продавческий push уже разбудил чат выше — второй опрос не нужен.
                     if DeepLinkRouter.isBuyerPush(info) { live.pollNow() }
+                    completionHandler([])
+                    return
+                }
+            }
+            // Круг Н: переписка с этим покупателем открыта прямо сейчас — баннер не нужен
+            // (она уже забрала новое выше). Другая переписка — баннер как обычно.
+            if msgType == "shop_message" {
+                let raw = info["thread_id"]
+                let tid = (raw as? String).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? raw as? Int
+                if let tid, let live = BuyerChatViewModel.liveOnScreen, live.threadId == tid {
                     completionHandler([])
                     return
                 }

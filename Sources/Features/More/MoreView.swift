@@ -12,6 +12,8 @@ struct MoreView: View {
     @ObservedObject private var push = PushManager.shared
     /// А66: непрочитанные ответы поддержки площадки (бейдж «Техподдержка»).
     @ObservedObject private var supportUnread = ShopSupportUnreadStore.shared
+    /// Круг Н (П-103): «Сообщения покупателей» — пункт виден, только если /api/seller/live отдал shop_chat (не null).
+    @ObservedObject private var buyerUnread = BuyerMessagesUnreadStore.shared
     /// А78: есть ли «Курьеры Yumurta» на сервере (старый сервер — пункта нет).
     @ObservedObject private var pool = PoolFeature.shared
     /// А82: есть ли на сервере «Отчёт по продажам» и «Контроль потерь».
@@ -39,6 +41,7 @@ struct MoreView: View {
             List {
                 assistantSection
                 shopSection
+                buyerMessagesSection
                 supportSection
                 lodgingSection
                 sectionsSection
@@ -70,6 +73,9 @@ struct MoreView: View {
                     ReservationsView(fromPush: true)
                 } else if pushSection == "support" {
                     ShopSupportView()
+                } else if pushSection == "buyer_messages" {
+                    // Круг Н: push shop_message (_aud=seller).
+                    BuyerMessagesView()
                 } else if pushSection == "reviews" {
                     // П-28.2: push «новый отзыв».
                     ReviewsView()
@@ -124,6 +130,8 @@ struct MoreView: View {
                 push.refreshAuthorizationStatus()
                 // А66: бейдж «Техподдержка» (сам не спрашивает чаще раза в минуту).
                 supportUnread.refreshIfStale()
+                // Круг Н: значок «Сообщения покупателей».
+                buyerUnread.refreshIfStale()
             }
             .sheet(isPresented: Binding(get: { pushDiag != nil },
                                         set: { if !$0 { pushDiag = nil } })) {
@@ -162,7 +170,18 @@ struct MoreView: View {
                     live.pollNow()
                     return
                 }
+                // Круг Н: список «Сообщения покупателей» уже в стеке — второй поверх не кладём,
+                // его экран сам заберёт router.openBuyerThreadId; открытая та же переписка — только обновится.
+                if s == "buyer_messages" {
+                    if let live = BuyerChatViewModel.liveOnScreen, live.threadId == router.openBuyerThreadId {
+                        live.pollNow()
+                        router.openBuyerThreadId = nil
+                        return
+                    }
+                    if BuyerMessagesListViewModel.current != nil { return }
+                }
                 guard sectionAllowed(s) else {
+                    if s == "buyer_messages" { router.openBuyerThreadId = nil }
                     // А78: раздел недоступен — цель push не оставляем «на потом»,
                     // иначе следующий вход в раздел открыл бы старую карточку.
                     if s == "pool" { router.openPoolCallId = nil }
@@ -189,6 +208,8 @@ struct MoreView: View {
         case "reservations": return session.shopType == "cafe" && session.can("orders")
         // Переписка с поддержкой площадки открыта любому сотруднику с входом в панель.
         case "support": return true
+        // Круг Н: «Сообщения покупателей» — право «Заказы» (как у сервера).
+        case "buyer_messages": return session.can("orders")
         // П-28.1/2: те же условия, что у пунктов меню «Отзывы» и «Длительная аренда».
         case "reviews": return session.can("reviews")
         case "lodging_long": return session.shopType == "lodging" && session.can("orders")
@@ -295,6 +316,38 @@ struct MoreView: View {
             }
         }
         .listRowBackground(Brand.card)
+    }
+
+    // ── Сообщения покупателей (Круг Н, П-103) ───────────────────────────────
+    // Покупатели пишут заведению с карточки до заказа. Пункт скрыт, если сервер не отдал
+    // счётчик shop_chat (старый сервер, у сотрудника нет права «Заказы»).
+    @ViewBuilder
+    private var buyerMessagesSection: some View {
+        if let n = buyerUnread.count {
+            Section {
+                NavigationLink {
+                    BuyerMessagesView()
+                } label: {
+                    HStack {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Сообщения покупателей")
+                                Text("Вопросы покупателей до заказа")
+                                    .font(.caption)
+                                    .foregroundColor(Brand.muted)
+                            }
+                        } icon: {
+                            Image(systemName: "text.bubble")
+                        }
+                        Spacer()
+                        if n > 0 {
+                            StatusBadge(text: "\(n)", color: Brand.accent)
+                        }
+                    }
+                }
+            }
+            .listRowBackground(Brand.card)
+        }
     }
 
     // ── Техподдержка площадки (А66) ─────────────────────────────────────────
