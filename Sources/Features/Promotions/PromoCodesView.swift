@@ -321,8 +321,13 @@ private struct PromoCodeCreateSheet: View {
     @State private var minOrderText = ""
     @State private var maxUsesText = ""
     @State private var hasExpiry = false
-    @State private var expiresAt = DateFmt.shopWall(Date().addingTimeInterval(30 * 86400))   // часы заведения
+    @State private var expiresAt = PromoCodeCreateSheet.defaultExpiry()   // конец дня через 30 суток, часы заведения
     @State private var sending = false
+    /// Срок по умолчанию: конец дня 23:59 через 30 суток по часам заведения (паритет с Android).
+    private static func defaultExpiry() -> Date {
+        let w = DateFmt.shopWall(Date().addingTimeInterval(30 * 86400))
+        return Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: w) ?? w
+    }
 
     /// Скидка 0 (или 0 %) давала «рабочий» код без скидки, процент больше 100 —
     /// «−150%». У бесплатной доставки суммы нет.
@@ -393,7 +398,7 @@ private struct PromoCodeCreateSheet: View {
         let oldDate: Date? = (promo.expiresAt ?? "").isEmpty ? nil : DateFmt.parse(promo.expiresAt).map { DateFmt.shopWall($0) }
         let newDate: Date? = hasExpiry ? expiresAt : nil
         var dateChanged = (oldDate == nil) != (newDate == nil)
-        if let o = oldDate, let nd = newDate, abs(o.timeIntervalSince(nd)) > 60 { dateChanged = true }
+        if let o = oldDate, let nd = newDate, abs(o.timeIntervalSince(nd)) >= 60 { dateChanged = true }
         if dateChanged { fields["expires_at"] = newDate.map { PromoCodesViewModel.stamp($0) } ?? "" }
         Task { @MainActor in
             let ok = await vm.update(promo, fields: fields)

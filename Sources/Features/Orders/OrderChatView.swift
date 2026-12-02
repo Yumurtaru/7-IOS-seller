@@ -11,7 +11,7 @@ final class OrderChatViewModel: ObservableObject {
     @Published var messages: [ChatMessage] = []
     /// Черновик хранится на диске по точке и заказу (ChatDrafts), сутки.
     @Published var draft = "" {
-        didSet { if draft != oldValue { ChatDrafts.save(draft, shopId: shopId, orderId: orderId) } }
+        didSet { if draft != oldValue { ChatDrafts.save(draft, shopId: shopId, orderId: orderId, userId: userId) } }
     }
     @Published var state: LoadState = .idle
     @Published var sendError: String?
@@ -19,6 +19,7 @@ final class OrderChatViewModel: ObservableObject {
 
     let orderId: Int
     private let shopId: Int?
+    private let userId: Int?
     /// Чат, который сейчас на экране и в активном приложении (AppDelegate.willPresent: баннер не нужен).
     static weak var liveOnScreen: OrderChatViewModel?
     /// А1437: ключи повтора отправки (ключ на текст: тот же текст после обрыва — тот же ключ,
@@ -32,7 +33,9 @@ final class OrderChatViewModel: ObservableObject {
         self.orderId = orderId
         let shop = Session.shared.activeShopId
         self.shopId = shop
-        self.draft = ChatDrafts.load(shopId: shop, orderId: orderId)
+        let uid = Session.shared.user?.id
+        self.userId = uid
+        self.draft = ChatDrafts.load(shopId: shop, orderId: orderId, userId: uid)
     }
 
     /// Push пришёл, пока чат открыт: забрать новое сразу, не дожидаясь опроса.

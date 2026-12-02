@@ -138,6 +138,47 @@ final class ProductEditViewModel: ObservableObject {
         return changed
     }
 
+    /// Значение поля `k` свежей карточки — той же строкой, что кладёт setForm/formSnapshot.
+    private func freshValue(_ k: String, _ p: ProductDetail) -> String {
+        switch k {
+        case "name": return p.name ?? ""
+        case "description": return p.description ?? ""
+        case "category": return p.categoryId.map { "\($0)" } ?? ""
+        case "price": return p.price.map { "\($0)" } ?? ""
+        case "price_old": return p.priceOld.map { "\($0)" } ?? ""
+        case "status": return p.status ?? "active"
+        case "article": return p.article ?? ""
+        case "barcode": return p.barcode ?? ""
+        case "tags": return (p.tags ?? []).joined(separator: "\u{1F}")
+        case "allergens": return (p.allergens ?? []).joined(separator: "\u{1F}")
+        case "type": return p.type ?? "product"
+        case "unit": return p.unit ?? ""
+        case "weight": return p.weight.map { "\($0)" } ?? ""
+        case "calories": return p.calories.map { "\($0)" } ?? ""
+        case "proteins": return p.proteins.map { "\($0)" } ?? ""
+        case "fats": return p.fats.map { "\($0)" } ?? ""
+        case "carbs": return p.carbs.map { "\($0)" } ?? ""
+        default: return ""
+        }
+    }
+
+    /// true — у свежей карточки все поля из conflictLabels такие же, как мы знали (меняется только остаток/метка):
+    /// тогда повтор с новой меткой ничего чужого не затрёт.
+    private func freshMatchesBaseline(_ fresh: ProductDetail) -> Bool {
+        guard let base = formBaseline else { return false }
+        let numeric: Set<String> = ["price", "price_old", "weight", "calories", "proteins", "fats", "carbs"]
+        for (k, _) in Self.conflictLabels {
+            guard let b = base[k] else { continue }
+            let f = freshValue(k, fresh)
+            if numeric.contains(k) {
+                if !sameExtra(k, f, b) { return false }
+            } else if f != b {
+                return false
+            }
+        }
+        return true
+    }
+
     private static func core(_ p: ProductDetail) -> String {
         "\(p.name ?? "")|\(p.price.map { "\($0)" } ?? "")|\(p.priceOld.map { "\($0)" } ?? "")|\(p.status ?? "")"
     }
@@ -617,7 +658,7 @@ final class ProductEditViewModel: ObservableObject {
             if Self.isProductChanged(error) {
                 // П-94.18: товар успели изменить. Форму НЕ затираем: берём только новую метку и остаток.
                 if let id = productId, let fresh = try? await API.shared.product(id: id) {
-                    let onlyStock = coreLoaded != nil && Self.core(fresh) == coreLoaded
+                    let onlyStock = freshMatchesBaseline(fresh)
                     updatedAtLoaded = fresh.updatedAt
                     stockQty = fresh.stockQty
                     // Изменились только остаток/метка (продажа) — один раз повторяем с новой меткой.
