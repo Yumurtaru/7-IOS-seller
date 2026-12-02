@@ -659,6 +659,10 @@ private struct LodgingCounterBookingSheet: View {
     @State private var plans: [LodgingRatePlan] = []
     @State private var planId: Int = 0
     @State private var isSaving = false
+    /// Круг Б (аудит ошибок №4): тарифы объекта не загрузились / ещё грузятся — бронь не создаём:
+    /// иначе она молча ушла бы по базовой цене, хотя гостю продали другой тариф.
+    @State private var plansError: String?
+    @State private var plansLoading = false
 
     var body: some View {
         NavigationStack {
@@ -676,6 +680,12 @@ private struct LodgingCounterBookingSheet: View {
                         Picker("Тариф", selection: $planId) {
                             Text("Базовый").tag(0)
                             ForEach(plans) { p in Text(p.name ?? "Тариф").tag(p.id) }
+                        }
+                    }
+                    if let pe = plansError {
+                        Button { Task { await loadPlans() } } label: {
+                            Text("Тарифы не загрузились: \(pe) · Повторить")
+                                .font(.footnote).foregroundColor(Brand.red)
                         }
                     }
                 } header: {
@@ -728,12 +738,16 @@ private struct LodgingCounterBookingSheet: View {
                         Text("Выберите объект — без него бронь не создать.")
                             .font(.footnote).foregroundColor(Brand.amber)
                     }
+                    if plansError != nil {
+                        Text("Тарифы объекта не загрузились — нажмите «Повторить» выше, иначе бронь ушла бы по базовой цене.")
+                            .font(.footnote).foregroundColor(Brand.amber)
+                    }
                     Button {
                         Task { await save() }
                     } label: {
                         HStack { Spacer(); if isSaving { ProgressView() } else { Text("Создать бронь").bold() }; Spacer() }
                     }
-                    .disabled(isSaving || unitId == 0 || datesInPast
+                    .disabled(isSaving || unitId == 0 || datesInPast || plansLoading || plansError != nil
                               || LodgingFormat.iso(to) <= LodgingFormat.iso(from))
                 }
             }
@@ -796,15 +810,28 @@ private struct LodgingCounterBookingSheet: View {
     }
 
     @MainActor private func loadPlans() async {
-        guard unitId > 0 else { plans = []; return }
+        guard unitId > 0 else { plans = []; plansError = nil; return }
         let asked = unitId
+        plansLoading = true
+        plansError = nil
         // Выключенные тарифы сервер при брони игнорирует (берёт только
         // is_active = 1) — бронь молча уходила по базовой цене, а стойка была
         // уверена, что продала «С завтраком». В списке их не показываем.
-        let all = (try? await API.shared.lodgingRatePlans(unitId: asked)) ?? []
-        // Объект успели сменить — тарифы прежнего не подставляем (ушёл бы чужой rate_plan_id).
-        guard asked == unitId else { return }
-        plans = all.filter { ($0.isActive ?? 1) == 1 }
+        do {
+            let all = try await API.shared.lodgingRatePlans(unitId: asked)
+            // Объект успели сменить — тарифы прежнего не подставляем (ушёл бы чужой rate_plan_id).
+            guard asked == unitId else { return }
+            plans = all.filter { ($0.isActive ?? 1) == 1 }
+            plansLoading = false
+        } catch is CancellationError {
+            if asked == unitId { plansLoading = false }
+        } catch {
+            guard asked == unitId else { return }
+            // Круг Б: сбой — не «тарифов нет»: бронь блокируем до успешной загрузки.
+            plans = []
+            plansError = error.localizedDescription
+            plansLoading = false
+        }
     }
 
     @MainActor private func save() async {

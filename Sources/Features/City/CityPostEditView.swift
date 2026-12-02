@@ -163,6 +163,8 @@ final class CityPostEditModel: ObservableObject {
 
     let editing: CityPost?
     let textLimit = 2000
+    /// Круг Б: client_id новой записи — тот же при повторе без правок (сервер не задвоит пост).
+    private var attempt = CityAttemptId()
 
     init(post: CityPost?) {
         editing = post
@@ -304,7 +306,9 @@ final class CityPostEditModel: ObservableObject {
                 } else if let pv = placeBodyValue() {
                     body["place"] = pv
                 }
+                body["client_id"] = attempt.id(for: CityAttemptId.fingerprint(body))
                 _ = try await API.shared.createCityPost(body: body)
+                attempt.reset()
             }
             return (true, false)
         } catch {

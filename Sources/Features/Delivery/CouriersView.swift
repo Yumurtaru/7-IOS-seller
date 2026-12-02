@@ -97,11 +97,21 @@ struct CouriersView: View {
     /// паритет с Android: блокировка (курьер посреди доставки) и отвязка — только после вопроса.
     @State private var confirmBlock: Courier?
     @State private var confirmRemove: Courier?
+    /// Круг Б: деньги курьеров — ставка, чаевые, сдача наличных.
+    @StateObject private var money = CourierMoneyModel()
+    @State private var confirmTips: Courier?
 
     var body: some View {
         List {
             if let err = vm.error {
                 Section { Text(err).font(.footnote).foregroundColor(Brand.red) }
+                    .listRowBackground(Brand.card)
+            }
+            if let err = money.error {
+                Section { Text(err).font(.footnote).foregroundColor(Brand.red) }
+                    .listRowBackground(Brand.card)
+            } else if let note = money.notice {
+                Section { Text(note).font(.footnote).foregroundColor(Brand.green) }
                     .listRowBackground(Brand.card)
             }
             if let login = vm.createdLogin {
@@ -132,6 +142,15 @@ struct CouriersView: View {
                                 .foregroundColor(Brand.text)
                             Text(c.phone ?? "")
                                 .font(.caption).foregroundColor(Brand.muted)
+                            // Круг Б: заработок за сегодня по ставке магазина и долг по чаевым.
+                            if let n = c.ordersToday {
+                                Text("Сегодня: \(n) \(ImpLogic.plural(n, "заказ", "заказа", "заказов")) · \(Money.rub(c.earnedToday ?? 0))")
+                                    .font(.caption).foregroundColor(Brand.muted)
+                            }
+                            if let t = c.tipsOwed, t > 0 {
+                                Text("Долг по чаевым: \(Money.rub(t))")
+                                    .font(.caption.weight(.semibold)).foregroundColor(Brand.amber)
+                            }
                         }
                         Spacer()
                         if let n = c.activeOrders, n > 0 {
@@ -163,8 +182,25 @@ struct CouriersView: View {
                         }
                         .tint(Brand.amber)
                     }
+                    if let t = c.tipsOwed, t > 0 {
+                        Button { confirmTips = c } label: {
+                            Label("Выплатить чаевые", systemImage: "banknote")
+                        }
+                        .tint(Brand.green)
+                    }
+                }
+                .contextMenu {
+                    if let t = c.tipsOwed, t > 0 {
+                        Button { confirmTips = c } label: { Label("Выплатить чаевые", systemImage: "banknote") }
+                    }
+                }
+                .accessibilityAction(named: "Выплатить чаевые") {
+                    if let t = c.tipsOwed, t > 0 { confirmTips = c }
                 }
             }
+            // Круг Б: ставка за заказ и заявки на сдачу наличных (как в кабинете).
+            CourierFeeSection(money: money)
+            CourierHandoversSection(money: money)
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -176,7 +212,20 @@ struct CouriersView: View {
                 Button { editing = CourierEditTarget(courier: nil) } label: { Image(systemName: "plus") }
             }
         }
-        .refreshable { await vm.load() }
+        .refreshable {
+            await vm.load()
+            await money.load()
+        }
+        .modifier(CourierMoneyAlerts(money: money, onChanged: { Task { await vm.load() } }))
+        .alert("Отметить выплату чаевых?", isPresented: Binding(
+            get: { confirmTips != nil },
+            set: { if !$0 { confirmTips = nil } }
+        ), presenting: confirmTips) { c in
+            Button("Отмена", role: .cancel) { confirmTips = nil }
+            Button("Выплатил") { settle(c) }
+        } message: { c in
+            Text("\(c.name ?? "Курьер") получает \(Money.rub(c.tipsOwed ?? 0)) чаевых. Отметка закроет долг по чаевым за доставленные заказы.")
+        }
         .listState(vm.state, isEmpty: vm.couriers.isEmpty,
                    emptyIcon: "figure.outdoor.cycle", emptyTitle: "Курьеров нет",
                    emptySubtitle: "Курьер входит в клиентское приложение по телефону и паролю",
@@ -211,6 +260,14 @@ struct CouriersView: View {
             Text("\(c.name ?? "Курьер") больше не сможет брать заказы этого заведения.")
         }
         .task { await vm.load() }
+        .task { await money.load() }
+    }
+
+    private func settle(_ c: Courier) {
+        confirmTips = nil
+        Task { @MainActor in
+            if await money.settleTips(c) { await vm.load() }
+        }
     }
 
     private func blockMessage(_ c: Courier) -> String {

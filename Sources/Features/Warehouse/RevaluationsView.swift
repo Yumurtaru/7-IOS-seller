@@ -266,22 +266,54 @@ final class RevEditViewModel: ObservableObject {
     /// Секции правила видны (в полёте — видны, но неактивны).
     var ruleVisible: Bool { editable && !createPending && !createLost }
     private var inited = false
+    /// Круг Б (аудит ошибок №5): справочник не загрузился из-за сбоя (не из-за прав) — пункт охвата
+    /// оставляем, показываем «Не загрузились · Повторить» и охват молча на «Все товары» НЕ меняем.
+    @Published var catsFailed = false
+    @Published var supsFailed = false
+    var refsError: String? {
+        var parts: [String] = []
+        if catsFailed { parts.append("категории") }
+        if supsFailed { parts.append("поставщики") }
+        return parts.isEmpty ? nil : "Не загрузились " + parts.joined(separator: " и ")
+    }
 
     func initLoad(id: Int?) async {
         guard !inited else { return }
         inited = true
         docId = id
-        // Справочники для «Что переоценить»: без права их нет — пункты прячем.
-        if let cats = try? await API.shared.catalogCategories() {
-            categories = cats
-            if categoryId == 0 { categoryId = cats.first?.categoryId ?? 0 }
+        await loadRefs()
+        // Без права справочника нет — пункт прячем (как раньше); при сбое охват не трогаем.
+        if categories.isEmpty && !catsFailed && scope == "category" {
+            scope = (suppliers.isEmpty && !supsFailed) ? "all" : "supplier"
         }
-        if let sups = try? await API.shared.suppliers() {
-            suppliers = sups.filter { $0.isActive != false }
-            if supplierId == 0 { supplierId = suppliers.first?.supplierId ?? 0 }
-        }
-        if categories.isEmpty && scope == "category" { scope = suppliers.isEmpty ? "all" : "supplier" }
         await load()
+    }
+
+    /// Справочники для «Что переоценить»: категории — право «Товары», поставщики — «Поставщики».
+    /// Можно звать повторно («Повторить»): флаг inited его не блокирует.
+    func loadRefs() async {
+        if Session.shared.can("products") {
+            do {
+                let cats = try await API.shared.catalogCategories()
+                categories = cats
+                catsFailed = false
+                if categoryId == 0 { categoryId = cats.first?.categoryId ?? 0 }
+            } catch is CancellationError {
+            } catch {
+                catsFailed = categories.isEmpty
+            }
+        }
+        if Session.shared.can("suppliers") || Session.shared.can("documents") {
+            do {
+                let sups = try await API.shared.suppliers()
+                suppliers = sups.filter { $0.isActive != false }
+                supsFailed = false
+                if supplierId == 0 { supplierId = suppliers.first?.supplierId ?? 0 }
+            } catch is CancellationError {
+            } catch {
+                supsFailed = suppliers.isEmpty
+            }
+        }
     }
 
     func load() async {
@@ -334,8 +366,12 @@ final class RevEditViewModel: ObservableObject {
         case "lines":
             guard !lines.isEmpty else { error = "Добавьте товары поиском или выберите категорию"; return }
             sc["product_ids"] = lines.map { $0.productId }
-        case "category": sc["category_id"] = categoryId
-        case "supplier": sc["supplier_id"] = supplierId
+        case "category":
+            guard categoryId > 0 else { error = "Категории не загрузились — нажмите «Повторить» в «Что переоценить»"; return }
+            sc["category_id"] = categoryId
+        case "supplier":
+            guard supplierId > 0 else { error = "Поставщики не загрузились — нажмите «Повторить» в «Что переоценить»"; return }
+            sc["supplier_id"] = supplierId
         default: sc["all"] = true
         }
         busy = true; defer { busy = false }
@@ -582,6 +618,11 @@ struct RevaluationEditView: View {
                         Spacer()
                         StatusBadge(text: d.statusText, color: revalStatusColor(d.status))
                     }
+                    // Круг Б: после применения — напечатать ценники (страница кабинета в браузере).
+                    if d.isApplied && Session.shared.can("warehouse") {
+                        PriceTagsButton(title: "Напечатать ценники", systemImage: "printer")
+                        Text(PriceTagsLink.hint).font(.caption).foregroundColor(Brand.muted)
+                    }
                 }
                 .listRowBackground(Brand.card)
             }
@@ -686,11 +727,16 @@ struct RevaluationEditView: View {
         Section("Что переоценить") {
             Picker("Охват", selection: $vm.scope) {
                 Text("Товары в списке").tag("lines")
-                if !vm.categories.isEmpty { Text("Категорию").tag("category") }
-                if !vm.suppliers.isEmpty { Text("Товары поставщика").tag("supplier") }
+                if !vm.categories.isEmpty || vm.catsFailed { Text("Категорию").tag("category") }
+                if !vm.suppliers.isEmpty || vm.supsFailed { Text("Товары поставщика").tag("supplier") }
                 Text("Все товары").tag("all")
             }
             .pickerStyle(.menu)
+            if let re = vm.refsError {
+                Button { Task { await vm.loadRefs() } } label: {
+                    Text("\(re) · Повторить").font(.footnote).foregroundColor(Brand.red)
+                }
+            }
             if vm.scope == "category" {
                 Picker("Категория", selection: $vm.categoryId) {
                     ForEach(vm.categories) { c in

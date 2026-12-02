@@ -198,6 +198,9 @@ private struct VacancyEditSheet: View {
     @State private var requirements = ""
     @State private var conditions = ""
     @State private var sending = false
+    /// Круг Б (аудит ошибок №7): ответ на создание не пришёл — вакансия могла создаться
+    /// (у сервера нет ключа повтора). Повторное «Сохранить» закрыто: сначала проверить список.
+    @State private var outcomeUnknown = false
     @State private var error: String?
 
     var body: some View {
@@ -262,7 +265,7 @@ private struct VacancyEditSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Сохранить") { Task { await save() } }
-                        .disabled(sending || title.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(sending || outcomeUnknown || title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
             .onAppear(perform: fill)
@@ -325,6 +328,10 @@ private struct VacancyEditSheet: View {
             }
             await onSaved()
             dismiss()
+        } catch let e as APIError where target.vacancy == nil && e.kcOutcomeUnknown {
+            outcomeUnknown = true
+            await onSaved()   // перечитать список — вакансия могла появиться
+            self.error = "\(e.localizedDescription). Вакансия могла сохраниться — закройте окно и проверьте список, прежде чем создавать снова."
         } catch {
             self.error = error.localizedDescription
         }

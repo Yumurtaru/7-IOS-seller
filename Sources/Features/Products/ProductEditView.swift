@@ -1187,6 +1187,14 @@ struct ProductEditView: View {
                     .buttonStyle(.borderless)
                     .disabled(zero.busy || q == 0 || vm.isSaving)
                 }
+                // Круг Б: «Движение товара» (как в кабинете) — почему остаток такой. Право «Склад».
+                if Session.shared.can("warehouse") {
+                    NavigationLink {
+                        ProductMovesView(productId: id, name: vm.name)
+                    } label: {
+                        Label("Движение товара", systemImage: "clock.arrow.circlepath")
+                    }
+                }
             }
         }
     }

@@ -103,6 +103,8 @@ final class LoyaltyViewModel: ObservableObject {
 
 struct LoyaltyView: View {
     @StateObject private var vm = LoyaltyViewModel()
+    /// Круг Б: покупки клиентов без кешбэка (А5452).
+    @StateObject private var missed = LoyaltyMissedModel()
     /// А116: сохранение (POST /api/seller/loyalty) — право «Начислять бонусы»
     /// (StaffAccess::actionPerms → customers.bonus), иначе 403. Без права — просмотр.
     private var canEdit: Bool { Session.shared.can("customers.bonus") }
@@ -148,6 +150,8 @@ struct LoyaltyView: View {
 
             modeSection
 
+            LoyaltyMissedSection(model: missed)
+
             Section {
                 Button("Сохранить") { Task { await vm.save() } }
                     .font(.subheadline.weight(.bold))
@@ -171,6 +175,9 @@ struct LoyaltyView: View {
                    retry: { Task { await vm.load() } })
         // Один раз (или после ошибки): возврат на вкладку затирал правки.
         .task { if vm.state != .loaded { await vm.load() } }
+        .task { await missed.load() }
+        // Программу включили / поменяли процент — что можно начислить, считаем заново.
+        .onChange(of: vm.success) { ok in if ok { Task { await missed.load() } } }
     }
 
     // ── К-57: режим программы, списание только по QR, лимит, табак ───────────
@@ -227,6 +234,95 @@ struct LoyaltyView: View {
                 }
             }
             .disabled(!canEdit || vm.saving)
+        }
+    }
+}
+
+// ── Круг Б (А5452): покупки клиентов без кешбэка ─────────────────────────────
+// GET /api/seller/loyalty/missed-cashback, POST /api/seller/loyalty/award-missed — как в кабинете
+// (seller-settings.js): «N покупок клиентов за 30 дней без кешбэка» и «Начислить по этим покупкам».
+
+@MainActor
+final class LoyaltyMissedModel: ObservableObject {
+    @Published var summary: MissedCashbackSummary?
+    @Published var busy = false
+    @Published var message: String?
+    @Published var error: String?
+
+    func load() async {
+        // Ошибку загрузки не показываем: блок — подсказка, без него экран работает как раньше.
+        if let s = try? await API.shared.missedCashback() { summary = s }
+    }
+
+    func award() async {
+        guard !busy else { return }
+        busy = true; defer { busy = false }
+        error = nil
+        do {
+            let r = try await API.shared.awardMissedCashback()
+            message = "Начислено: \(r.awarded ?? 0) на сумму \(Money.rub(r.sum ?? 0))"
+        } catch {
+            self.error = error.localizedDescription
+        }
+        await load()
+    }
+}
+
+struct LoyaltyMissedSection: View {
+    @ObservedObject var model: LoyaltyMissedModel
+    @State private var confirm = false
+
+    var body: some View {
+        if let d = model.summary, (d.blocked ?? 0) + (d.fixable ?? 0) > 0 || model.message != nil {
+            Section {
+                content(d)
+            }
+            .listRowBackground(Brand.card)
+        }
+    }
+
+    private func content(_ d: MissedCashbackSummary) -> some View {
+        let blocked = d.blocked ?? 0, fix = d.fixable ?? 0, days = d.days ?? 30
+        let total = blocked + fix
+        var why: [String] = []
+        if d.reasonCount("no_program") > 0 { why.append("программы нет") }
+        if d.reasonCount("program_off") > 0 { why.append("программа выключена") }
+        if d.reasonCount("zero_rate") > 0 { why.append("кешбэк 0 %") }
+        if d.reasonCount("mode_discount") > 0 { why.append("режим «Скидка»") }
+        let whyText = why.isEmpty ? "" : ": " + why.joined(separator: " / ")
+        let head = "\(total) \(ImpLogic.plural(total, "покупка", "покупки", "покупок")) клиентов за \(days) дней без кешбэка\(whyText)."
+        let fixWord = ImpLogic.plural(fix, "покупке", "покупкам", "покупкам")
+        return VStack(alignment: .leading, spacing: 6) {
+            if total > 0 {
+                Text(head).font(.subheadline.weight(.semibold)).foregroundColor(Brand.amber)
+            }
+            if fix > 0 {
+                Text("Сейчас можно начислить по \(fix) \(fixWord) на сумму \(Money.rub(d.fixableSum ?? 0)).")
+                    .font(.footnote).foregroundColor(Brand.text)
+                if Session.shared.can("customers.bonus") {
+                    Button {
+                        confirm = true
+                    } label: {
+                        HStack {
+                            Text("Начислить по этим покупкам").font(.subheadline.weight(.semibold))
+                            if model.busy { ProgressView() }
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(model.busy)
+                }
+            } else if total > 0 {
+                Text("Включите программу и задайте процент — после этого здесь появится кнопка «Начислить по этим покупкам». Автоматически задним числом кешбэк не начисляется.")
+                    .font(.footnote).foregroundColor(Brand.muted)
+            }
+            if let m = model.message { Text(m).font(.footnote).foregroundColor(Brand.green) }
+            if let e = model.error { Text(e).font(.footnote).foregroundColor(Brand.red) }
+        }
+        .alert("Начислить кешбэк по \(fix) \(fixWord)?", isPresented: $confirm) {
+            Button("Начислить") { Task { await model.award() } }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Клиенты получат бонусы на сумму \(Money.rub(d.fixableSum ?? 0)) за покупки последних \(days) дней. Действие записывается в журнал.")
         }
     }
 }

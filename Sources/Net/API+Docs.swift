@@ -88,8 +88,11 @@ extension API {
     func repostDocument(id: Int, items: [DocItemDraft]?, comment: String?, supplierId: Int?,
                         warehouseId: Int?, warehouseToId: Int?,
                         supplierDocNo: String?, supplierDocDate: String?, docDate: String?,
-                        keys: IdempotencyKeys? = nil) async throws -> RepostResult {
+                        keys: IdempotencyKeys? = nil,
+                        confirm: [String: Any]? = nil) async throws -> RepostResult {
         var body: [String: Any?] = [:]
+        // Круг Б (К-71): подпись второго сотрудника {employee_id, pin} — после 409 second_signer_required.
+        if let confirm { body["confirm"] = confirm }
         if let items { body["items"] = items.map { $0.payload } }
         if let comment { body["comment"] = comment }
         if let supplierId, supplierId > 0 { body["supplier_id"] = supplierId }

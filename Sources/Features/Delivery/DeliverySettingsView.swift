@@ -63,8 +63,13 @@ final class DeliverySettingsViewModel: ObservableObject {
         }
     }
 
+    /// Круг Б (аудит ошибок №7): ответ на СОЗДАНИЕ зоны не пришёл — зона могла создаться
+    /// (у сервера нет ключа повтора). Окно закрывает повторное «Сохранить».
+    @Published var lastCreateUnknown = false
+
     func saveZone(_ zone: DeliveryZone?, fields: [String: Any?]) async -> Bool {
         error = nil
+        lastCreateUnknown = false
         do {
             if let z = zone {
                 // Полигон при правке не шлём: сервер берёт только присланные ключи,
@@ -78,6 +83,11 @@ final class DeliverySettingsViewModel: ObservableObject {
             }
             await load()
             return true
+        } catch let e as APIError where zone == nil && e.kcOutcomeUnknown {
+            lastCreateUnknown = true
+            await load()   // перечитать — зона могла появиться в списке
+            self.error = "\(e.localizedDescription). Зона могла создаться — закройте окно и проверьте список, прежде чем создавать снова."
+            return false
         } catch {
             self.error = error.localizedDescription
             return false
@@ -355,6 +365,8 @@ struct ZoneEditSheet: View {
     @State private var isExcluded = false
     @State private var isSubmitting = false
     @State private var localError: String?
+    /// Круг Б: исход создания неизвестен — повторное «Сохранить» закрыто.
+    @State private var outcomeUnknown = false
 
     var body: some View {
         NavigationStack {
@@ -405,7 +417,7 @@ struct ZoneEditSheet: View {
                     } label: {
                         HStack { Spacer(); if isSubmitting { ProgressView() } else { Text("Сохранить").bold() }; Spacer() }
                     }
-                    .disabled(isSubmitting)
+                    .disabled(isSubmitting || outcomeUnknown)
                 }
             }
             .scrollContentBackground(.hidden)
@@ -484,6 +496,9 @@ struct ZoneEditSheet: View {
         }
         let ok = await vm.saveZone(zone, fields: fields)
         isSubmitting = false
-        if ok { dismiss() } else { localError = vm.error }
+        if ok { dismiss() } else {
+            if vm.lastCreateUnknown { outcomeUnknown = true }
+            localError = vm.error
+        }
     }
 }

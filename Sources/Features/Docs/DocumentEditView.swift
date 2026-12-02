@@ -18,6 +18,8 @@ final class DocumentEditViewModel: ObservableObject {
     let type: DocType
     /// А1328: id ПРОВЕДЁННОГО документа, который правим («Сохранить и провести заново»); nil — новый документ.
     let repostId: Int?
+    /// Круг Б (К-71): слепая инвентаризация, учётный остаток от этого сотрудника скрыт — «По учёту» не показываем.
+    let planHidden: Bool
     /// А1328: «Дата документа» (дата-время). Уходит на сервер только если пользователь её менял.
     @Published var docDate = Date()
     @Published var docDateTouched = false
@@ -59,6 +61,9 @@ final class DocumentEditViewModel: ObservableObject {
     /// 403 здесь — старый сервер.
     @Published var whNoAccess = false
     @Published var supNoAccess = false
+    /// Круг Б (К-71): документ ждёт подписи второго сотрудника — id для листа подписи
+    /// (новый документ: черновик уже создан сервером; правка проведённого — сам документ). nil — не ждёт.
+    @Published var signerDocId: Int?
 
     // ── А99: приёмка по накладной ────────────────────────────────────────
     // Пробный price-info с пустым списком: новый сервер отвечает режимом магазина
@@ -93,6 +98,7 @@ final class DocumentEditViewModel: ObservableObject {
     init(type: DocType, editing: StockDocumentDetail? = nil) {
         self.type = type
         self.repostId = editing?.id
+        self.planHidden = editing?.isPlanHidden ?? false
         guard let d = editing else { return }
         // Текущий состав проведённого документа — в редактор; закупку не трогают сведения сервера.
         var rows: [DocItemDraft] = []
@@ -118,6 +124,8 @@ final class DocumentEditViewModel: ObservableObject {
                 reason: reasonText
             )
             row.priceTouched = true
+            // Круг Б: слепая инвентаризация — «посчитано» как на сервере (правка в строке ставит true).
+            if d.docType.isInventory { row.counted = it.counted }
             row.article = it.article
             row.barcode = it.barcode
             // Срок годности — только настоящая дата «yyyy-MM-dd» (паритет с Android): пустая дата MySQL
@@ -436,7 +444,9 @@ final class DocumentEditViewModel: ObservableObject {
             // Приход: у товара в поиске — РОЗНИЧНАЯ цена, закупкой её не ставим (закупку
             // подставят сведения сервера или человек). Ингредиенту — price_per_unit, как раньше.
             price: isIncome && hitKind != "ingredient" ? 0 : (hit.anyPrice ?? 0),
-            reason: type.needsReason ? DocWriteoffReason.spoilage.rawValue : nil
+            reason: type.needsReason ? DocWriteoffReason.spoilage.rawValue : nil,
+            // Круг Б: строку инвентаризации добавили руками с фактом — она посчитана.
+            counted: type.isInventory ? true : nil
         ))
         // А99: сведения о позиции для прихода (было N ₽, розница, наценка).
         if isIncome && rcv != nil {
@@ -482,6 +492,14 @@ final class DocumentEditViewModel: ObservableObject {
                 // ещё одно нажатие могло бы создать копию. Закрываем кнопку, «Закрыть» обновит список.
                 draftSaved = true
                 self.error = "\(e.message). Закройте окно и проверьте список документов."
+                return false
+            }
+            // Круг Б (К-71): черновик создан, провести мешает только подпись второго сотрудника —
+            // сразу лист подписи (повтор проведения черновика с confirm).
+            if post, e.needsSecondSigner, let did = e.documentId {
+                draftSaved = true
+                needsReload = true
+                signerDocId = did
                 return false
             }
             // Сервер (seller_warehouse.php, POST /stock-documents) сначала сохраняет
@@ -530,9 +548,28 @@ final class DocumentEditViewModel: ObservableObject {
     /// А1328: предупреждения сервера после «провести заново» (например, «после даты есть инвентаризация…»).
     @Published var warningsText: String?
 
+    /// Круг Б (К-71): провести с подписью второго сотрудника. nil — проведено; иначе текст для листа подписи
+    /// (ошибку не дублируем алертом окна — он всплыл бы после закрытия листа).
+    func postSigned(confirm: [String: Any]) async -> String? {
+        guard let did = signerDocId ?? repostId else { return "Документ не найден — закройте окно и обновите список" }
+        if isRepost {
+            if await saveRepost(confirm: confirm) { return nil }
+            let msg: String = self.error ?? "Не удалось провести документ"
+            self.error = nil
+            return msg
+        }
+        do {
+            let ack = try await API.shared.postDocumentSigned(id: did, confirm: confirm)
+            skippedNotice = ack.skippedLines?.text
+            return nil
+        } catch {
+            return API.signerFailText(error)
+        }
+    }
+
     /// А1328: проведённый документ — «Сохранить и провести заново» (POST …/repost).
     /// 409 — документ остался прежним; исход неизвестен — повтор с тем же ключом.
-    func saveRepost() async -> Bool {
+    func saveRepost(confirm: [String: Any]? = nil) async -> Bool {
         guard let rid = repostId, !saving else { return false }
         saving = true; defer { saving = false }
         let out: [DocItemDraft] = items.map { d in
@@ -552,7 +589,7 @@ final class DocumentEditViewModel: ObservableObject {
             let r = try await API.shared.repostDocument(
                 id: rid, items: out, comment: comment, supplierId: supplierId,
                 warehouseId: warehouseId, warehouseToId: warehouseToId,
-                supplierDocNo: sdNo, supplierDocDate: sdDate, docDate: dd, keys: idemKeys)
+                supplierDocNo: sdNo, supplierDocDate: sdDate, docDate: dd, keys: idemKeys, confirm: confirm)
             let w = (r.warnings ?? []).filter { !$0.isEmpty }
             warningsText = w.isEmpty ? nil : w.joined(separator: "\n")
             pendingPost = nil
@@ -566,6 +603,11 @@ final class DocumentEditViewModel: ObservableObject {
             if e.code == "idempotency_unknown_outcome" {
                 draftSaved = true
                 self.error = "\(e.message). Закройте окно и проверьте документ в списке."
+                return false
+            }
+            // Круг Б (К-71): новый состав проведённого документа — снова нужна подпись второго сотрудника.
+            if e.needsSecondSigner && confirm == nil {
+                signerDocId = rid
                 return false
             }
             if e.status == 409 {
@@ -639,6 +681,29 @@ struct DocumentEditView: View {
             confirmPost = true
         } else {
             Task { await runPost() }
+        }
+    }
+
+    /// Круг Б (К-71): лист подписи открыт, пока vm.signerDocId задан.
+    private var signerBinding: Binding<DocSignerTarget?> {
+        Binding(
+            get: { vm.signerDocId.map { DocSignerTarget(docId: $0) } },
+            set: { if $0 == nil { vm.signerDocId = nil } }
+        )
+    }
+
+    /// Круг Б: лист подписи закрыт «Отменой». Новый документ уже лежит черновиком — говорим, что дальше.
+    private func signerCancelled() {
+        guard !vm.isRepost else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            vm.error = "Документ сохранён черновиком — проведите его из списка, когда второй сотрудник введёт PIN"
+        }
+    }
+
+    /// Круг Б: проведено с подписью второго сотрудника — как обычное проведение / правка.
+    private func signedDone() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            if vm.isRepost { finishReposted() } else { finishPosted() }
         }
     }
 
@@ -778,11 +843,16 @@ struct DocumentEditView: View {
                         if type.isInventory {
                             // План — сколько числится, факт — сколько пересчитали.
                             HStack(spacing: 8) {
-                                decimalField("По учёту", value: Binding(
-                                    get: { item.qtyPlan ?? 0 },
-                                    set: { item.qtyPlan = $0 }
-                                ), allowNegative: true)   // учётный остаток бывает минусовым
-                                decimalField("Факт", value: $item.qty)
+                                if !vm.planHidden {
+                                    decimalField("По учёту", value: Binding(
+                                        get: { item.qtyPlan ?? 0 },
+                                        set: { item.qtyPlan = $0 }
+                                    ), allowNegative: true)   // учётный остаток бывает минусовым
+                                }
+                                decimalField("Факт", value: $item.qty, onEdit: { has in item.counted = has })
+                            }
+                            if vm.planHidden && item.counted == false {
+                                Text("не посчитано — введите факт").font(.caption2).foregroundColor(Brand.amber)
                             }
                         } else {
                             HStack(spacing: 8) {
@@ -933,6 +1003,13 @@ struct DocumentEditView: View {
         .task { await vm.loadRefs() }
         // А99: проба приёмки — параллельно со складами (старый сервер — ничего не меняется).
         .task { await vm.loadReceiptProbe() }
+        // Круг Б (К-71): подпись второго сотрудника — после 409 second_signer_required.
+        .sheet(item: signerBinding) { t in
+            DocSignerSheet(docId: t.docId,
+                           submit: { conf in await vm.postSigned(confirm: conf) },
+                           onSigned: { signedDone() },
+                           onCancel: { signerCancelled() })
+        }
         .alert(vm.isRepost ? "Провести заново?" : "Провести приход?", isPresented: $confirmPost) {
             Button(vm.isRepost ? "Провести заново" : "Провести") { Task { await runPost() } }
             Button("Вернуться", role: .cancel) {}
@@ -954,10 +1031,11 @@ struct DocumentEditView: View {
 
     /// Поле числа с запятой: на русской клавиатуре десятичный разделитель —
     /// запятая, а Decimal(string:) понимает только точку.
-    private func decimalField(_ title: String, value: Binding<Decimal>, allowNegative: Bool = false) -> some View {
+    private func decimalField(_ title: String, value: Binding<Decimal>, allowNegative: Bool = false,
+                              onEdit: ((Bool) -> Void)? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.caption2).foregroundColor(Brand.muted)
-            DecimalInputField(title: title, value: value, allowNegative: allowNegative)
+            DecimalInputField(title: title, value: value, allowNegative: allowNegative, onEdit: onEdit)
         }
     }
 }
@@ -1060,17 +1138,27 @@ struct DecimalInputField: View {
     @Binding var value: Decimal
     /// «По учёту» в инвентаризации: книжный остаток может быть отрицательным.
     var allowNegative: Bool = false
+    /// Круг Б: человек сам ввёл число (true; в т.ч. «0») или стёр поле (false) — для counted инвентаризации.
+    /// Подстановка значения программой сюда не попадает.
+    var onEdit: ((Bool) -> Void)? = nil
     @State private var text = ""
     @State private var shown: Decimal?
+    /// Последний текст, который поле показало или получило (format(0) == "" — по значению стирание «0» не видно).
+    @State private var lastTyped: String?
 
     var body: some View {
         TextField(title, text: $text)
             .keyboardType(.decimalPad)
             .textFieldStyle(.roundedBorder)
             .onAppear {
-                if shown == nil { text = Self.format(value); shown = value }
+                if shown == nil { lastTyped = Self.format(value); text = Self.format(value); shown = value }
             }
             .onChange(of: text) { t in
+                // Текст отличается от показанного значения — значит, его набрали руками.
+                if let cb = onEdit, t != (lastTyped ?? Self.format(shown ?? value)) {
+                    cb(!t.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                lastTyped = t
                 // Пусто — 0. Не число («1,5,») — оставляем последнее верное
                 // значение: раньше становилось 0, и инвентаризация проводила
                 // «факт 0», списывая весь остаток.
@@ -1084,7 +1172,8 @@ struct DecimalInputField: View {
             .onChange(of: value) { v in
                 // Значение поменяли не набором (например, «+1» при повторном
                 // добавлении позиции) — показываем новое.
-                if v != shown { text = Self.format(v); shown = v }
+                // Подстановка программой — не ввод человека: lastTyped вперёд, onEdit не зовётся.
+                if v != shown { lastTyped = Self.format(v); text = Self.format(v); shown = v }
             }
     }
 

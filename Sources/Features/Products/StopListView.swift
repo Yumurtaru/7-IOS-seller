@@ -169,12 +169,16 @@ final class StopListViewModel: ObservableObject {
 struct StopListView: View {
     @StateObject private var vm = StopListViewModel()
     @State private var showAdd = false
+    /// Круг Б: счётчики порций (station_hall.php) и окно «Осталось порций…».
+    @StateObject private var portions = StopPortionsModel()
+    @State private var portionSheet: PortionSheetTarget?
 
     var body: some View {
         List {
             if let err = vm.error {
                 Section { Text(err).font(.footnote).foregroundColor(Brand.red) }
             }
+            StopPortionsSection(model: portions) { t in portionSheet = PortionSheetTarget(preset: t) }
             ForEach(vm.items) { item in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.modifierName ?? item.productName ?? "Позиция")
@@ -225,11 +229,20 @@ struct StopListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button { showAdd = true } label: { Image(systemName: "plus") }
+                Menu {
+                    Button { showAdd = true } label: { Label("Поставить на стоп", systemImage: "nosign") }
+                    Button { portionSheet = PortionSheetTarget(preset: nil) } label: {
+                        Label("Осталось порций…", systemImage: "number")
+                    }
+                } label: { Image(systemName: "plus") }
+                .accessibilityLabel("Добавить")
             }
         }
-        .refreshable { await vm.load() }
-        .listState(vm.state, isEmpty: vm.items.isEmpty,
+        .refreshable {
+            await vm.load()
+            await portions.load()
+        }
+        .listState(vm.state, isEmpty: vm.items.isEmpty && portions.items.isEmpty,
                    emptyIcon: "nosign", emptyTitle: "Стоп-лист пуст",
                    emptySubtitle: "Все позиции в продаже",
                    retry: { Task { await vm.load() } })
@@ -237,8 +250,18 @@ struct StopListView: View {
             AddToStopSheet(vm: vm)
                 .errorAlert($vm.error)
         }
+        .sheet(item: $portionSheet) { t in
+            PortionCounterSheet(stopVM: vm, model: portions, preset: t.preset)
+        }
         .task { await vm.load() }
+        .task { await portions.load() }
     }
+}
+
+/// Лист «Осталось порций…»: preset — строка счётчика; nil — выбрать блюдо поиском.
+struct PortionSheetTarget: Identifiable {
+    let id = UUID()
+    let preset: PortionEditTarget?
 }
 
 struct AddToStopSheet: View {

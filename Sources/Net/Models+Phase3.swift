@@ -773,12 +773,20 @@ struct Courier: Decodable, Identifiable {
     /// Аккаунт курьера заведён этим магазином (seller_couriers.php, account_owned).
     /// Только у таких можно менять имя и пароль. Старый сервер — nil.
     @LenientBool var accountOwned: Bool?
+    /// Круг Б: деньги своего курьера (seller_couriers.php) — доставлено сегодня, заработок по ставке
+    /// магазина и долг по безналичным чаевым (числа; старый сервер — nil).
+    @LenientInt var ordersToday: Int?
+    @LenientDecimal var earnedToday: Decimal?
+    @LenientDecimal var tipsOwed: Decimal?
 
     enum CodingKeys: String, CodingKey {
         case name, phone, status, permissions
         case courierId = "id"
         case activeOrders = "active_orders"
         case accountOwned = "account_owned"
+        case ordersToday = "orders_today"
+        case earnedToday = "earned_today"
+        case tipsOwed = "tips_owed"
     }
 
     init(from decoder: Decoder) throws {
@@ -790,6 +798,9 @@ struct Courier: Decodable, Identifiable {
         permissions = (try? c.decodeIfPresent([String].self, forKey: .permissions)) ?? []
         _activeOrders = try c.decode(LenientInt.self, forKey: .activeOrders)
         _accountOwned = try c.decode(LenientBool.self, forKey: .accountOwned)
+        _ordersToday = try c.decode(LenientInt.self, forKey: .ordersToday)
+        _earnedToday = try c.decode(LenientDecimal.self, forKey: .earnedToday)
+        _tipsOwed = try c.decode(LenientDecimal.self, forKey: .tipsOwed)
     }
     var id: Int { courierId ?? 0 }
 }
@@ -1270,6 +1281,8 @@ enum WarehouseLabels {
         case "spoilage": return "Порча"
         // Те же подписи, что в выборе причины документа (DocWriteoffReason) и на
         // Android: в отчёте причина называлась иначе, чем при списании.
+        case "natural_loss": return "Естественная убыль"
+        case "customer_theft": return "Кража покупателей"
         case "breakage": return "Бой"
         case "shortage": return "Недостача"
         case "test": return "Проба"

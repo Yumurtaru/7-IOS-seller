@@ -364,6 +364,13 @@ struct MoreView: View {
                     Label("Продажи с кассы", systemImage: "creditcard")
                 }
             }
+            // Круг Б: «Кассы» — смены и расхождения наличных (только чтение).
+            // Сервер: владелец или право «Настройки» (seller_pos_registers.php).
+            if session.can("settings") {
+                NavigationLink { KassaRegistersView() } label: {
+                    Label("Кассы", systemImage: "printer.dotmatrix")
+                }
+            }
             // Каталог: категории, наборы, модификаторы, артикулы. Всё под
             // правом «Товары» — так же размечено на сервере.
             // У кабинета услуг товаров нет, поэтому раздел не показываем.
@@ -397,6 +404,10 @@ struct MoreView: View {
                             Label("Переоценка", systemImage: "tag")
                         }
                     }
+                }
+                // Круг Б: «Ценники» — страница кабинета в браузере (печать там). Право «Склад».
+                if session.can("warehouse") {
+                    PriceTagsButton()
                 }
                 // Сервер поменял разметку (StaffAccess::pathPerms()): ingredients —
                 // «Склад» (warehouse), tech-cards — «Товары». Пункт «Ингредиенты»

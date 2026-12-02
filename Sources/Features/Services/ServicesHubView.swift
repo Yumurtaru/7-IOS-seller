@@ -75,20 +75,39 @@ final class ServicesViewModel: ObservableObject {
     @Published var notice: String?
     /// Услуги, у которых тумблер «активна» уже в пути.
     @Published private(set) var togglingIds: Set<Int> = []
+    /// Круг Б (аудит ошибок №12): мастера / категории не загрузились (сбой, не «их нет»).
+    /// В окне услуги — «Не удалось загрузить … · Повторить» вместо «Категорий пока нет».
+    @Published var mastersFailed = false
+    @Published var categoriesFailed = false
 
     func load() async {
         if items.isEmpty { state = .loading }
         do {
             items = try await API.shared.services()
-            masters = (try? await API.shared.masters()) ?? masters
-            // Ошибку загрузки категорий НЕ показываем: без них услуги всё равно
-            // редактируются, просто список в поле будет пустым.
-            categories = (try? await API.shared.categories()) ?? categories
+            await loadRefs()
             state = .loaded
         } catch is CancellationError {
             if state == .loading { state = .idle }   // отмена: спиннер не должен висеть
         } catch {
             state = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Справочники окна услуги. Без них услуги редактируются, но выбор пуст — поэтому о сбое говорим.
+    func loadRefs() async {
+        do {
+            masters = try await API.shared.masters()
+            mastersFailed = false
+        } catch is CancellationError {
+        } catch {
+            mastersFailed = masters.isEmpty
+        }
+        do {
+            categories = try await API.shared.categories()
+            categoriesFailed = false
+        } catch is CancellationError {
+        } catch {
+            categoriesFailed = categories.isEmpty
         }
     }
 
@@ -322,6 +341,17 @@ struct ServiceEditSheet: View {
     /// Право «Менять цены» (products.price): без него сервер не даёт ни задать, ни изменить цену.
     private var canPrice: Bool { Session.shared.can("products.price") }
 
+    /// Круг Б: что из справочников не загрузилось — строка с «Повторить».
+    private var refsFailText: String {
+        let what: String
+        switch (vm.mastersFailed, vm.categoriesFailed) {
+        case (true, true): what = "мастеров и категории"
+        case (true, false): what = "мастеров"
+        default: what = "категории"
+        }
+        return "Не удалось загрузить \(what) · Повторить"
+    }
+
     /// Длительность или буфер существующей услуги изменены.
     private var gridChanged: Bool {
         guard let s = service else { return false }
@@ -366,6 +396,11 @@ struct ServiceEditSheet: View {
                             Text(m.name ?? "—").tag(Int?.some(m.masterId))
                         }
                     }
+                    if vm.mastersFailed || vm.categoriesFailed {
+                        Button { Task { await vm.loadRefs() } } label: {
+                            Text(refsFailText).font(.footnote).foregroundColor(Brand.red)
+                        }
+                    }
                 }
                 // Категория — та же, что у товаров. Место услуги в списке у
                 // клиента задаёт ПОРЯДОК КАТЕГОРИИ (меняется в «Категориях»),
@@ -381,9 +416,11 @@ struct ServiceEditSheet: View {
                 } header: {
                     Text("Категория")
                 } footer: {
-                    Text(vm.categories.isEmpty
-                         ? "Категорий пока нет — создайте их в разделе «Категории»."
-                         : "Место в списке задаёт порядок категории.")
+                    Text(vm.categoriesFailed
+                         ? "Категории не загрузились — нажмите «Повторить» выше."
+                         : (vm.categories.isEmpty
+                            ? "Категорий пока нет — создайте их в разделе «Категории»."
+                            : "Место в списке задаёт порядок категории."))
                 }
                 if service != nil {
                     Section { Toggle("Услуга активна", isOn: $isActive) }

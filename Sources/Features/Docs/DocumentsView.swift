@@ -99,10 +99,14 @@ final class DocumentsViewModel: ObservableObject {
         guard busyId == nil else { return }
         busyId = d.docId; defer { busyId = nil }
         do {
-            let ack = try await API.shared.postDocument(id: d.docId)
+            let ack = try await API.shared.postDocumentDetailed(id: d.docId)
             // А316: проведение пропустило блюда, наборы, услуги — называем их.
             notice = ack.skippedLines?.text
             await load(keepPages: true)
+        }
+        catch let e as APIDetailedError where e.needsSecondSigner {
+            // Круг Б (К-71): владелец включил второго подписанта — лист «Подпись второго сотрудника».
+            signerDocId = d.docId
         }
         catch {
             self.error = error.localizedDescription
@@ -132,6 +136,21 @@ final class DocumentsViewModel: ObservableObject {
         catch { self.error = error.localizedDescription; return nil }
     }
 
+    /// Круг Б (К-71): черновик, которому нужна подпись второго сотрудника (лист подписи); nil — нет.
+    @Published var signerDocId: Int?
+
+    /// Повтор «Провести» с подписью (confirm {employee_id, pin}). nil — проведён, иначе текст для листа.
+    func postSigned(docId: Int, confirm: [String: Any]) async -> String? {
+        do {
+            let ack = try await API.shared.postDocumentSigned(id: docId, confirm: confirm)
+            notice = ack.skippedLines?.text ?? "Документ проведён"
+            await load(keepPages: true)
+            return nil
+        } catch {
+            return API.signerFailText(error)
+        }
+    }
+
     func duplicate(_ d: StockDocument) async {
         guard busyId == nil else { return }
         busyId = d.docId; defer { busyId = nil }
@@ -146,6 +165,10 @@ enum DocsSheet: Identifiable {
     case detail(Int)
     case edit(StockDocumentDetail)
     case date(StockDocumentDetail)
+    /// Круг Б (К-71): подпись второго сотрудника перед проведением черновика.
+    case signer(Int)
+    /// Круг Б: пересчёт черновика инвентаризации («Посчитать»).
+    case count(Int)
 
     var id: String {
         switch self {
@@ -153,6 +176,8 @@ enum DocsSheet: Identifiable {
         case .detail(let i): return "detail-\(i)"
         case .edit(let d): return "edit-\(d.id ?? 0)"
         case .date(let d): return "date-\(d.id ?? 0)"
+        case .signer(let i): return "signer-\(i)"
+        case .count(let i): return "count-\(i)"
         }
     }
 }
@@ -227,6 +252,13 @@ struct DocumentsView: View {
                                     .font(.caption.weight(.semibold))
                                     .buttonStyle(.borderless)
                                     .foregroundColor(Brand.green)
+                            }
+                            // Круг Б: пересчёт черновика инвентаризации (в т.ч. слепой из кабинета).
+                            if d.docType == .inventory && !d.isPosted && d.status != "cancelled" {
+                                Button("Посчитать") { sheet = .count(d.docId) }
+                                    .font(.caption.weight(.semibold))
+                                    .buttonStyle(.borderless)
+                                    .foregroundColor(Brand.accent)
                             }
                             Button("Копия") { Task { await vm.duplicate(d) } }
                                 .font(.caption.weight(.semibold))
@@ -341,7 +373,17 @@ struct DocumentsView: View {
                                           if let text { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { vm.notice = text } }
                                       })
                 }
+            case .signer(let id):
+                DocSignerSheet(docId: id, submit: { conf in await vm.postSigned(docId: id, confirm: conf) })
+            case .count(let id):
+                DocCountSheet(docId: id, onDone: { text in
+                    Task { await vm.load(keepPages: true) }
+                    if let text { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { vm.notice = text } }
+                })
             }
+        }
+        .onChange(of: vm.signerDocId) { id in
+            if let id { sheet = .signer(id); vm.signerDocId = nil }
         }
         .confirmationDialog(
             "Отменить проведение?",
@@ -432,6 +474,18 @@ struct DocumentDetailView: View {
                         InfoRow(label: "Накладная поставщика", value: String(n.dropFirst("Накладная ".count)))
                     }
                     if let c = d.comment, !c.isEmpty { InfoRow(label: "Комментарий", value: c) }
+                    // Круг Б (К-71): подпись второго сотрудника и слепая инвентаризация.
+                    if let who = d.confirmedName, !who.isEmpty { InfoRow(label: "Подписал второй сотрудник", value: who) }
+                    else if d.signerRequired == true && !d.isPosted && d.status != "cancelled" {
+                        Text("Для проведения нужна подпись второго сотрудника")
+                            .font(.caption).foregroundColor(Brand.amber)
+                    }
+                    if d.isPlanHidden {
+                        Text("Слепая инвентаризация: учётный остаток скрыт")
+                            .font(.caption).foregroundColor(Brand.muted)
+                    } else if d.isBlindInventory {
+                        Text("Слепая инвентаризация").font(.caption).foregroundColor(Brand.muted)
+                    }
                 }
                 .listRowBackground(Brand.card)
 
@@ -441,7 +495,11 @@ struct DocumentDetailView: View {
                             Text(item.name ?? "—").font(.subheadline).foregroundColor(Brand.text)
                             // У инвентаризации показываем план/факт/расхождение:
                             // ради него документ и заводят.
-                            if d.docType.isInventory {
+                            if d.isPlanHidden {
+                                // Круг Б (К-71): план и расхождение от этого сотрудника скрыты сервером.
+                                Text(item.counted == false ? "не посчитано" : "факт \(qty(item.qtyFact))")
+                                    .font(.caption).foregroundColor(item.counted == false ? Brand.amber : Brand.muted)
+                            } else if d.docType.isInventory {
                                 // Излишек со знаком «+»: «разница 3» не говорило, больше или меньше.
                                 let diff = item.qtyDiff ?? 0
                                 let diffText = (diff > 0 ? "+" : "") + qty(diff)
@@ -464,6 +522,12 @@ struct DocumentDetailView: View {
                     InfoRow(label: "Итого", value: Money.rub(d.totalAmount))
                 }
                 .listRowBackground(Brand.card)
+
+                // Круг Б (К-71): фото бумажной накладной. Старый сервер photos не шлёт — раздела нет.
+                if let ph = d.photos {
+                    DocPhotosSection(docId: docId, photos: ph, isDraft: !d.isPosted && d.status != "cancelled",
+                                     isCancelled: d.status == "cancelled")
+                }
             }
         }
         .listStyle(.insetGrouped)

@@ -236,9 +236,24 @@ struct OrderDetailView: View {
                                    available: o.poolCallAvailable == true) {
                         Task { await vm.load(); onChanged?() }
                     }
+                    // Круг Б: снять своего курьера с заказа (как «Снять курьера» в кабинете).
+                    if OrderCourierReleaseBlock.visible(o) {
+                        OrderCourierReleaseBlock(order: o, orderId: o.id ?? vm.orderId) { note, err in
+                            kcDone(note, err)
+                        }
+                    }
                     if let ch = o.changes, !ch.isEmpty { changesCard(ch) }
-                    itemsCard(o)
-                    totalsCard(o)
+                    // Group — чтобы не наращивать число детей VStack (проверка типов Xcode).
+                    Group {
+                        itemsCard(o)
+                        totalsCard(o)
+                        // Круг Б: кешбэк покупателю (начислен / будет / почему нет) и «Начислить кешбэк».
+                        if let cb = o.cashback, cb.status != nil {
+                            OrderCashbackCard(block: cb, orderId: o.id ?? vm.orderId) { note, err in
+                                kcDone(note, err)
+                            }
+                        }
+                    }
                     clientCard(o)
                     logCard(o)
                 }
@@ -342,6 +357,13 @@ struct OrderDetailView: View {
             guard id == vm.orderId, !showEditSheet else { return }
             Task { await vm.load() }
         }
+    }
+
+    /// Круг Б: итог действия блока (снять курьера, кешбэк) — текст на экране, карточку перечитать.
+    private func kcDone(_ note: String?, _ err: String?) {
+        vm.actionNotice = note
+        vm.actionError = err
+        Task { await vm.load(); onChanged?() }
     }
 
     private var poolPollKey: String {

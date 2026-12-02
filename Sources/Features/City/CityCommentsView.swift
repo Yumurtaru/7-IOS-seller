@@ -17,6 +17,8 @@ final class CityCommentsModel: ObservableObject {
     @Published var hasMore = false
     private var cursor: String?
     private var loadingMore = false
+    /// Круг Б: client_id комментария — тот же при повторе того же текста (сервер не задвоит).
+    private var attempt = CityAttemptId()
 
     init(post: CityPost) { self.post = post }
 
@@ -66,7 +68,9 @@ final class CityCommentsModel: ObservableObject {
         defer { busy = false }
         error = nil
         do {
-            _ = try await API.shared.replyCityComment(postId: post.id, text: text, parentId: parent?.id)
+            let cid = attempt.id(for: "\(post.id)|\(parent?.id ?? 0)|\(text)")
+            _ = try await API.shared.replyCityComment(postId: post.id, text: text, parentId: parent?.id, clientId: cid)
+            attempt.reset()
             await load()
             if let p = parent { await loadReplies(of: p) }
             return true

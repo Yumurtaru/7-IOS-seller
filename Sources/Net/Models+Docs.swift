@@ -47,17 +47,21 @@ enum DocType: String, CaseIterable, Identifiable {
 
 /// Причины списания — список зеркалит валидацию сервера.
 /// Имя с приставкой Doc: WriteoffReason в Models+Phase3 — строка аналитики списаний.
+/// Круг Б: + «Естественная убыль» (natural_loss) и «Кража покупателей» (customer_theft) — сервер
+/// (К-71) их принимает, касса шлёт; порядок и подписи — как в кабинете (seller-warehouse.js), «Прочее».
 enum DocWriteoffReason: String, CaseIterable, Identifiable {
-    case spoilage, breakage, shortage, test, sale, other
+    case naturalLoss = "natural_loss", spoilage, breakage, customerTheft = "customer_theft", shortage, test, sale, other
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .spoilage: return "Порча"
-        case .breakage: return "Бой"
-        case .shortage: return "Недостача"
-        case .test:     return "Проба"
-        case .sale:     return "Продажа"
-        case .other:    return "Другое"
+        case .naturalLoss:   return "Естественная убыль"
+        case .spoilage:      return "Порча"
+        case .breakage:      return "Бой"
+        case .customerTheft: return "Кража покупателей"
+        case .shortage:      return "Недостача"
+        case .test:          return "Проба"
+        case .sale:          return "Продажа"
+        case .other:         return "Прочее"
         }
     }
 }
@@ -126,11 +130,13 @@ struct StockDocumentItem: Decodable, Identifiable {
     let article: String?
     let barcode: String?
     let expiresAt: String?
+    /// Круг Б (К-71): слепая инвентаризация — строку посчитали (true) / нет (false); старый сервер — nil.
+    @LenientBool var counted: Bool?
 
     var itemId: Int { id ?? 0 }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, unit, price, amount, reason
+        case id, name, unit, price, amount, reason, counted
         case retailPrice = "retail_price"
         case article, barcode
         case expiresAt = "expires_at"
@@ -160,13 +166,25 @@ struct StockDocumentDetail: Decodable {
     @LenientString var supplierDocDate: String?
     /// А1328: дата документа; старый сервер не шлёт — nil.
     let docDate: String?
+    // Круг Б (К-71, аддитивно; старый сервер — nil): слепая инвентаризация, план скрыт от этого
+    // пользователя (ключей qty_plan/qty_diff у строк нет), нужна подпись второго сотрудника, кто подписал, фото.
+    @LenientBool var blind: Bool?
+    @LenientBool var planHidden: Bool?
+    @LenientBool var signerRequired: Bool?
+    @LenientString var confirmedName: String?
+    let photos: [StockDocPhoto]?
 
     var shownDate: String? { DocDates.shown(posted: postedAt, doc: docDate, created: createdAt) }
     var docType: DocType { DocType(rawValue: type ?? "") ?? .income }
     var isPosted: Bool { (status ?? "") == "posted" }
+    var isBlindInventory: Bool { docType.isInventory && blind == true }
+    var isPlanHidden: Bool { docType.isInventory && planHidden == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, type, number, status, comment, items
+        case id, type, number, status, comment, items, blind, photos
+        case planHidden = "plan_hidden"
+        case signerRequired = "signer_required"
+        case confirmedName = "confirmed_name"
         case totalAmount = "total_amount"
         case createdAt = "created_at"
         case postedAt = "posted_at"
@@ -308,6 +326,9 @@ struct DocItemDraft: Identifiable {
     var article: String? = nil
     var barcode: String? = nil
     var expiresAt: String? = nil
+    /// Круг Б (К-71): инвентаризация — «посчитано» (вводили число, в т.ч. 0) / нет. nil — ключ не шлём.
+    /// Без counted:true сервер считает факт 0 «не посчитано» (слепая инвентаризация не проводится).
+    var counted: Bool? = nil
 
     /// Сумма строки — до копейки, half-up, как сервер (ROUND(price * qty, 2)): итог документа
     /// на экране = сумме показанных строк, а не округлённой суммой неокруглённых.
@@ -333,6 +354,7 @@ struct DocItemDraft: Identifiable {
             out["qty_fact"] = "\(qty)"
         }
         if let r = reason, !r.isEmpty { out["reason"] = r }
+        if qtyPlan != nil, let c = counted { out["counted"] = c }
         if let a = article, !a.isEmpty { out["article"] = a }
         if let b = barcode, !b.isEmpty { out["barcode"] = b }
         if let e = expiresAt, !e.isEmpty { out["expires_at"] = String(e.prefix(10)) }
@@ -415,5 +437,36 @@ struct RepostResult: Decodable {
     enum CodingKeys: String, CodingKey {
         case reposted, warnings
         case docDate = "doc_date"
+    }
+}
+
+/// Круг Б (К-71): фото к складскому документу (накладная). url/full_url — путь от корня сайта.
+struct StockDocPhoto: Decodable, Identifiable {
+    @LenientInt var photoId: Int?
+    @LenientInt var productId: Int?
+    let url: String?
+    let fullUrl: String?
+    let createdAt: String?
+    var id: Int { photoId ?? 0 }
+
+    enum CodingKeys: String, CodingKey {
+        case url
+        case photoId = "id"
+        case productId = "product_id"
+        case fullUrl = "full_url"
+        case createdAt = "created_at"
+    }
+}
+
+/// Круг Б (К-71): кандидат во второго подписанта — GET /stock-documents/{id}/signers.
+struct StockDocSigner: Decodable, Identifiable {
+    @LenientInt var signerId: Int?
+    let name: String?
+    let position: String?
+    var id: Int { signerId ?? 0 }
+
+    enum CodingKeys: String, CodingKey {
+        case name, position
+        case signerId = "id"
     }
 }

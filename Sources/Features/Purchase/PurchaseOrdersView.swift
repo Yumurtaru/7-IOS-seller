@@ -488,6 +488,8 @@ struct PurchaseOrderEditSheet: View {
     @State private var showAddItem = false
     @State private var isSubmitting = false
     @State private var localError: String?
+    /// Круг Б (аудит ошибок №12): поставщики / склады не загрузились — не «их нет»: «Повторить».
+    @State private var refsFailed = false
 
     private var total: Decimal {
         items.reduce(Decimal(0)) { $0 + $1.qty * $1.price }
@@ -507,6 +509,12 @@ struct PurchaseOrderEditSheet: View {
                         Text("Основной").tag(0)
                         ForEach(warehouses) { w in
                             Text(w.name ?? "Склад").tag(w.warehouseId)
+                        }
+                    }
+                    if refsFailed {
+                        Button { Task { await loadRefs() } } label: {
+                            Text("Не удалось загрузить поставщиков и склады · Повторить")
+                                .font(.footnote).foregroundColor(Brand.red)
                         }
                     }
                     TextField("Комментарий", text: $comment)
@@ -600,8 +608,27 @@ struct PurchaseOrderEditSheet: View {
                             qtyText: "\(it.qtyOrdered ?? 0)", priceText: "\(it.price ?? 0)")
             }
         }
-        suppliers = ((try? await API.shared.suppliers()) ?? []).filter { $0.isActive != false }
-        warehouses = (try? await API.shared.warehouses()) ?? []
+        await loadRefs()
+    }
+
+    /// Справочники формы. Сбой (нет сети) — строка «Повторить», а не пустой выбор «Не выбран».
+    @MainActor private func loadRefs() async {
+        var failed = false
+        do {
+            suppliers = try await API.shared.suppliers().filter { $0.isActive != false }
+        } catch is CancellationError {
+            return
+        } catch {
+            failed = suppliers.isEmpty
+        }
+        do {
+            warehouses = try await API.shared.warehouses()
+        } catch is CancellationError {
+            return
+        } catch {
+            failed = failed || warehouses.isEmpty
+        }
+        refsFailed = failed
     }
 
     @MainActor private func submit() async {

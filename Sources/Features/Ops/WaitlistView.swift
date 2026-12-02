@@ -121,6 +121,8 @@ final class ReservationsViewModel: ObservableObject {
     /// сбой) — тогда окно отмены пишет правило словами.
     @Published var refundHours: Int?
     private var depositSettingsTried = false
+    /// Круг Б: итог действия с депозитом («Ссылка скопирована», «Депозит возвращён гостю»).
+    @Published var notice: String?
 
     enum DayMode: String, CaseIterable {
         case today, tomorrow, pick, all
@@ -154,6 +156,7 @@ final class ReservationsViewModel: ObservableObject {
 
     private func reloadForFilter() {
         items = []
+        notice = nil   // плашка «Ссылка скопирована» не переезжает на другой день/фильтр
         state = .loading
         loadGen += 1
         Task { await load() }
@@ -226,6 +229,49 @@ final class ReservationsViewModel: ObservableObject {
         if dayMode != .pick { dayMode = .pick }   // иначе перечитает смена режима
     }
 
+    /// Круг Б: ссылка на оплату депозита — в буфер обмена. Ссылки нет (бронь заведена
+    /// «Новой бронью» с телефона) — сервер её создаёт (POST …/deposit/link).
+    func copyDepositLink(_ r: TableReservation) async {
+        guard busyId == nil else { return }
+        error = nil; notice = nil
+        if let u = r.depositUrl, !u.isEmpty {
+            UIPasteboard.general.string = u
+            notice = "Ссылка скопирована"
+            return
+        }
+        busyId = r.reservationId
+        defer { busyId = nil }
+        do {
+            let l = try await API.shared.reservationDepositLink(id: r.reservationId)
+            if let u = l.url, !u.isEmpty {
+                UIPasteboard.general.string = u
+                notice = "Ссылка скопирована"
+            } else {
+                error = "Сервер не вернул ссылку — обновите список"
+            }
+            await load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Круг Б: ручной возврат депозита гостю по СБП (право «Отмена заказов», как на сервере).
+    func refundDeposit(_ r: TableReservation) async {
+        guard busyId == nil else { return }
+        busyId = r.reservationId
+        defer { busyId = nil }
+        error = nil; notice = nil
+        do {
+            _ = try await API.shared.reservationDepositRefund(id: r.reservationId)
+            notice = "Депозит возвращён гостю"
+        } catch {
+            self.error = error.localizedDescription
+        }
+        let keep = (error, notice)
+        await load()
+        error = keep.0; notice = keep.1
+    }
+
     func setStatus(_ r: TableReservation, _ status: String) async {
         // Кнопка гаснет только к следующему кадру: два быстрых тапа слали два
         // запроса, второй возвращал ошибку поверх удачного действия.
@@ -234,6 +280,7 @@ final class ReservationsViewModel: ObservableObject {
         defer { busyId = nil }
         // Прежняя ошибка не висит красной полосой над следующим удачным действием.
         error = nil
+        notice = nil
         do {
             try await API.shared.setReservationStatus(id: r.reservationId, status: status)
             await load()
@@ -341,6 +388,8 @@ struct ReservationsView: View {
     /// Кнопка стоит вплотную к «Подтвердить», и промах отклонял бронь гостя без возврата.
     @State private var confirmAction: ReservationPendingAction?
     @State private var showCreate = false
+    /// Круг Б: «Вернуть депозит» — с вопросом (деньги уходят гостю, отменить нельзя).
+    @State private var refundTarget: TableReservation?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -348,6 +397,10 @@ struct ReservationsView: View {
             statusChips
             if vm.otherPending > 0 { otherPendingBar }
             if let e = vm.error { InlineErrorBar(message: e) }
+            else if let n = vm.notice {
+                Text(n).font(.footnote.weight(.semibold)).foregroundColor(.white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 6).background(Brand.green)
+            }
             List {
                 ForEach(vm.items) { r in
                     reservationRow(r)
@@ -387,6 +440,18 @@ struct ReservationsView: View {
         // Push «Новая бронь стола» на открытом приложении — список перечитывается сам.
         .onReceive(NotificationCenter.default.publisher(for: .reservationPush)) { _ in
             Task { await vm.load() }
+        }
+        .alert(refundTitle, isPresented: Binding(
+            get: { refundTarget != nil },
+            set: { if !$0 { refundTarget = nil } }
+        ), presenting: refundTarget) { r in
+            Button("Вернуть", role: .destructive) {
+                refundTarget = nil
+                Task { await vm.refundDeposit(r) }
+            }
+            Button("Отмена", role: .cancel) { refundTarget = nil }
+        } message: { _ in
+            Text("Деньги уйдут гостю по СБП. Отменить возврат нельзя.")
         }
         .confirmationDialog(
             Text(confirmTitle(confirmAction)),
@@ -496,10 +561,47 @@ struct ReservationsView: View {
                 // строке — касание рядом с «Подтвердить» звонило гостю.
                 .buttonStyle(.borderless)
             }
+            depositActions(r)
             // «Не пришли» появляется в момент начала брони сам, без перерисовки списка:
             // TimelineView пересчитывает условие раз в минуту.
             TimelineView(.everyMinute) { ctx in
                 actionsRow(r, now: ctx.date)
+            }
+        }
+    }
+
+    private var refundTitle: String {
+        guard let r = refundTarget else { return "Вернуть депозит?" }
+        let paid = r.depositPaid ?? 0
+        let sum = paid > 0 ? paid : (r.depositAmount ?? 0)
+        return "Вернуть \(Money.rub(sum)) гостю по СБП?"
+    }
+
+    /// Круг Б: ссылка на депозит у открытой брони, ждущей оплаты; ручной возврат оплаченного.
+    @ViewBuilder
+    private func depositActions(_ r: TableReservation) -> some View {
+        let st = r.depositStatus ?? "none"
+        let open = !["cancelled", "rejected", "no_show", "seated"].contains(r.status ?? "")
+        let hasUrl = !(r.depositUrl ?? "").isEmpty
+        let canRefund = st == "paid" && (r.depositRefunded ?? 0) <= 0 && Session.shared.can("orders.cancel")
+        if (st == "pending" && open) || canRefund {
+            WrapHStack(spacing: 8) {
+                if st == "pending" && open {
+                    Button(hasUrl ? "Скопировать ссылку на депозит" : "Получить ссылку на депозит") {
+                        Task { await vm.copyDepositLink(r) }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderless)
+                    .foregroundColor(Brand.accent)
+                    .disabled(vm.busyId != nil)
+                }
+                if canRefund {
+                    Button("Вернуть депозит") { refundTarget = r }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.borderless)
+                        .foregroundColor(Brand.red)
+                        .disabled(vm.busyId != nil)
+                }
             }
         }
     }

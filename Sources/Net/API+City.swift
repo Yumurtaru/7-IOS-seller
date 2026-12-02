@@ -33,6 +33,32 @@ enum CityErr {
     }
 }
 
+/// Круг Б (аудит ошибок №1): client_id поста/комментария — сервер (CityFeed::parseClientId) по нему
+/// не создаёт дубль, если ответ на «Опубликовать» потерялся и человек нажал ещё раз. Один id на
+/// одно и то же содержимое попытки: повтор без правок — тот же id; поменяли текст — новый; после
+/// успеха — забываем (следующая публикация — новая запись).
+struct CityAttemptId {
+    private var lastPrint: String?
+    private var value: String?
+
+    mutating func id(for fingerprint: String) -> String {
+        if let v = value, lastPrint == fingerprint { return v }
+        let v = UUID().uuidString.lowercased()
+        lastPrint = fingerprint
+        value = v
+        return v
+    }
+
+    mutating func reset() { lastPrint = nil; value = nil }
+
+    /// Отпечаток тела запроса: ключи по алфавиту (порядок словаря от раза к разу не гарантирован).
+    static func fingerprint(_ body: [String: Any?]) -> String {
+        let clean = body.compactMapValues { $0 }
+        guard let d = try? JSONSerialization.data(withJSONObject: clean, options: [.sortedKeys]) else { return "" }
+        return String(data: d, encoding: .utf8) ?? ""
+    }
+}
+
 extension API {
     func cityStats() async throws -> CityStats {
         try await getDetailed("api/seller/feed/stats", as: CityStats.self)
@@ -63,9 +89,10 @@ extension API {
         return try await getDetailed("api/seller/feed/posts/\(postId)/comments", query: q, as: CityCommentsPage.self)
     }
 
-    func replyCityComment(postId: Int, text: String, parentId: Int?) async throws -> CityCommentBox {
+    func replyCityComment(postId: Int, text: String, parentId: Int?, clientId: String? = nil) async throws -> CityCommentBox {
         var body: [String: Any?] = ["text": text]
         if let p = parentId, p > 0 { body["parent_id"] = p }
+        if let c = clientId, !c.isEmpty { body["client_id"] = c }
         return try await postDetailed("api/seller/feed/posts/\(postId)/comments", body: body, as: CityCommentBox.self)
     }
 

@@ -501,8 +501,12 @@ struct OrderDetail: Decodable {
     /// Аудит 01.12: «ЧЧ:ММ» брони по часам города и «бронь ещё держится». Старый сервер — nil (как раньше).
     @LenientString var reserveUntilHm: String?
     @LenientBool var reserveActive: Bool?
+    /// Круг Б (А5452): кешбэк покупателю — начислен / будет / не начислен и почему, можно ли начислить.
+    /// null — заказ без клиента; старый сервер не шлёт — nil, блока нет.
+    var cashback: OrderCashbackBlock?
 
     enum CodingKeys: String, CodingKey {
+        case cashback
         case reserveUntil = "reserve_until"
         case reserveCode = "reserve_code"
         case reserveUntilHm = "reserve_until_hm"
