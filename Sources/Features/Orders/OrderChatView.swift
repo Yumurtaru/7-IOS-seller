@@ -54,7 +54,7 @@ final class OrderChatViewModel: ObservableObject {
 
     /// Опрос с бэк-оффом: раньше GET каждые 5 с, пока чат открыт (~720 в час,
     /// если шторку оставили на весь день). Первые 12 тихих опросов (минута) —
-    /// раз в 5 с, дальше раз в 15 с; новое сообщение (своё или клиента) и
+    /// раз в 5 с, дальше раз в 10 с; новое сообщение (своё или клиента) и
     /// повторный показ экрана снова дают 5 с. Инкремент по after_id прежний.
     private func startPolling(immediate: Bool) {
         pollTask?.cancel()
@@ -64,7 +64,7 @@ final class OrderChatViewModel: ObservableObject {
             var first = immediate
             while !Task.isCancelled {
                 if !first {
-                    try? await Task.sleep(nanoseconds: quiet < 12 ? 5_000_000_000 : 15_000_000_000)
+                    try? await Task.sleep(nanoseconds: quiet < 12 ? 5_000_000_000 : 10_000_000_000)
                 }
                 first = false
                 // Закрыли во время паузы — лишний запрос после закрытия не шлём.

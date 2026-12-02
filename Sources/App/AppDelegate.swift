@@ -138,6 +138,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 NotificationCenter.default.post(name: .reservationPush, object: nil)
             }
         }
+        // Круг Л: push чата заказа будит открытый чат сразу, даже если тумблер
+        // «Сообщения в чате» выключен (баннер при этом гасится ниже, как раньше).
+        if (info["type"] as? String) == "order_chat", !DeepLinkRouter.isBuyerPush(info) {
+            let rawChatOrder = info["order_id"]
+            let chatOrderId = (rawChatOrder as? String).flatMap { Int($0) } ?? rawChatOrder as? Int
+            Task { @MainActor in
+                if let chatOrderId, let live = OrderChatViewModel.liveOnScreen, live.orderId == chatOrderId {
+                    live.pollNow()
+                }
+            }
+        }
         let category = PushManager.shared.category(forType: info["type"] as? String,
                                                    kind: info["kind"] as? String)
         guard PushManager.shared.isEnabled(category) else { completionHandler([]); return }
@@ -155,7 +166,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 let raw = info["order_id"]
                 let oid = (raw as? String).flatMap { Int($0) } ?? raw as? Int
                 if let oid, let live = OrderChatViewModel.liveOnScreen, live.orderId == oid {
-                    live.pollNow()
+                    // Круг Л: продавческий push уже разбудил чат выше — второй опрос не нужен.
+                    if DeepLinkRouter.isBuyerPush(info) { live.pollNow() }
                     completionHandler([])
                     return
                 }
