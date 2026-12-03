@@ -771,10 +771,16 @@ struct CommissionReport: Decodable {
     @LenientDecimal var comm: Decimal?
     @LenientDecimal var fee: Decimal?
     @LenientInt var cnt: Int?
+    /// П-104: заказы со списанной комиссией/сбором (> 0). Старый сервер — nil, берём cnt.
+    @LenientInt var cntCharged: Int?
     /// true — у сотрудника нет права «Финансы», суммы нулями. Старый сервер — nil.
     @LenientBool var hidden: Bool?
     /// Возвращено комиссии по возвратам (строка «0.00»). Старый сервер — nil.
     @LenientDecimal var refunded: Decimal?
+    enum CodingKeys: String, CodingKey {
+        case comm, fee, cnt, hidden, refunded
+        case cntCharged = "cnt_charged"
+    }
 
     /// «К списанию» = комиссия + сбор − возвращено, не меньше нуля (как в кабинете).
     var toCharge: Decimal {
@@ -787,9 +793,18 @@ struct ReportTotals: Decodable {
     @LenientInt var orders: Int?
     @LenientDecimal var revenue: Decimal?
     @LenientDecimal var avgCheck: Decimal?
+    /// П-104: заказы через Yumurta / продажи на кассе и их выручка. Старый сервер — nil.
+    @LenientInt var onlineOrders: Int?
+    @LenientInt var posSales: Int?
+    @LenientDecimal var onlineRevenue: Decimal?
+    @LenientDecimal var posRevenue: Decimal?
     enum CodingKeys: String, CodingKey {
         case orders, revenue
         case avgCheck = "avg_check"
+        case onlineOrders = "online_orders"
+        case posSales = "pos_sales"
+        case onlineRevenue = "online_revenue"
+        case posRevenue = "pos_revenue"
     }
 }
 

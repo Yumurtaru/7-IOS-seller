@@ -75,7 +75,13 @@ struct ReportsView: View {
     private func totalsCard(_ d: ReportsData) -> some View {
         if let t = d.totals {
             SectionCard(title: "Итоги периода") {
-                InfoRow(label: "Заказов", value: "\(t.orders ?? 0)")
+                if t.onlineOrders != nil || t.posSales != nil {
+                    InfoRow(label: "Продаж всего", value: "\(t.orders ?? 0)")
+                    InfoRow(label: "Заказов через Yumurta", value: splitValue(t.onlineOrders, t.onlineRevenue))
+                    InfoRow(label: "Продаж на кассе", value: splitValue(t.posSales, t.posRevenue))
+                } else {
+                    InfoRow(label: "Заказов", value: "\(t.orders ?? 0)")
+                }
                 InfoRow(label: "Выручка", value: Money.rub(t.revenue))
                 InfoRow(label: "Средний чек", value: Money.rub(t.avgCheck))
             }
@@ -97,10 +103,28 @@ struct ReportsView: View {
                         InfoRow(label: "Возвращено комиссии по возвратам", value: "−" + Money.rub(back))
                     }
                     InfoRow(label: "К списанию", value: Money.rub(c.toCharge))
-                    InfoRow(label: "Заказов с комиссией", value: "\(c.cnt ?? 0)")
+                    InfoRow(label: "Заказов с комиссией", value: "\(c.cntCharged ?? c.cnt ?? 0)")
+                    if showPosNote(c, d.totals) {
+                        Text("Продажи на кассе комиссией не облагаются")
+                            .font(.footnote).foregroundColor(Brand.muted)
+                    }
                 }
             }
         }
+    }
+
+    private func showPosNote(_ c: CommissionReport, _ t: ReportTotals?) -> Bool {
+        let comm: Decimal = c.comm ?? 0
+        let fee: Decimal = c.fee ?? 0
+        let pos: Int = t?.posSales ?? 0
+        return comm == 0 && fee == 0 && pos > 0
+    }
+
+    /// «N» или «N · сумма», если сервер прислал выручку по каналу.
+    private func splitValue(_ count: Int?, _ revenue: Decimal?) -> String {
+        let n = "\(count ?? 0)"
+        guard let r = revenue else { return n }
+        return "\(n) · \(Money.rub(r))"
     }
 
     @ViewBuilder
