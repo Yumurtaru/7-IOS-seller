@@ -224,6 +224,11 @@ struct DashboardData: Decodable {
     @LenientInt var orders: Int?
     @LenientDecimal var revenue: Decimal?
     @LenientDecimal var avgCheck: Decimal?
+    /// П-104: заказы через Yumurta и продажи на кассе (старый сервер — nil).
+    @LenientInt var onlineOrders: Int?
+    @LenientInt var posSales: Int?
+    @LenientDecimal var onlineRevenue: Decimal?
+    @LenientDecimal var posRevenue: Decimal?
     var chart: [ChartPoint]?
     var active: [OrderSummary]?
     @LenientDecimal var wallet: Decimal?
@@ -249,6 +254,10 @@ struct DashboardData: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case period, orders, revenue, chart, active, wallet, prev, attention
+        case onlineOrders = "online_orders"
+        case posSales = "pos_sales"
+        case onlineRevenue = "online_revenue"
+        case posRevenue = "pos_revenue"
         case blocksRaw = "blocks"
         case avgCheck = "avg_check"
         case pendingCommission = "pending_commission"

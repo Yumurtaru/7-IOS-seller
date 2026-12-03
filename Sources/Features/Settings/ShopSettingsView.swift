@@ -420,6 +420,7 @@ struct ShopSettingsView: View {
             feedbackSection
             CityReserveSettingsSection()
             BuyerMessagesSettingsSection()
+            HideOutOfStockSection()
         }
         .scrollContentBackground(.hidden)
         .background(Brand.bg.ignoresSafeArea())

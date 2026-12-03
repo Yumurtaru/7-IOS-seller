@@ -304,12 +304,29 @@ struct DashboardView: View {
             metric("Выручка", Money.rub(d.revenue)) {
                 TrendText(current: d.revenue, previous: p?.revenue, format: { Money.rub($0) })
             }
-            metric("Заказы", "\(d.orders ?? 0)") {
-                TrendText(current: Decimal(d.orders ?? 0), previous: p?.orders.map { Decimal($0) },
-                          format: { "\($0)" })
+            if let online = d.onlineOrders, let pos = d.posSales {
+                metric("Заказы через Yumurta", "\(online)") {
+                    posLine(pos, d.posRevenue)
+                }
+            } else {
+                metric("Заказы", "\(d.orders ?? 0)") {
+                    TrendText(current: Decimal(d.orders ?? 0), previous: p?.orders.map { Decimal($0) },
+                              format: { "\($0)" })
+                }
             }
             metric("Ср. чек", Money.rub(d.avgCheck)) {
                 TrendText(current: d.avgCheck, previous: p?.avgCheck, format: { Money.rub($0) })
+            }
+        }
+    }
+
+    /// П-104: строка «Касса: N» (и сумма, если пришла) под плиткой заказов.
+    private func posLine(_ count: Int, _ revenue: Decimal?) -> some View {
+        VStack(spacing: 1) {
+            Text("Касса: \(count)").font(.caption).foregroundColor(Brand.text)
+            if let r = revenue, r != 0 {
+                Text(Money.rub(r)).font(.caption2).foregroundColor(Brand.muted)
+                    .lineLimit(1).minimumScaleFactor(0.6)
             }
         }
     }
@@ -323,9 +340,10 @@ struct DashboardView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(title).font(.caption).foregroundColor(Brand.muted)
+                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
             trend()
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.vertical, 14)
         .background(Brand.card)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
