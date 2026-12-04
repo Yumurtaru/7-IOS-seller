@@ -649,6 +649,9 @@ struct MoreView: View {
                     NavigationLink { AnalyticsView() } label: {
                         Label("Аналитика", systemImage: "chart.pie")
                     }
+                    NavigationLink { VisitsView() } label: {
+                        Label("Посещения", systemImage: "eye")
+                    }
                 }
                 if hasWarehouse {
                     NavigationLink { StockView() } label: {

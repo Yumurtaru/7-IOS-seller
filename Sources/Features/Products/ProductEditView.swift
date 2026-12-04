@@ -959,6 +959,8 @@ struct ProductEditView: View {
     @State private var confirmClose = false
     /// А1328: обнуление остатка этого товара.
     @StateObject private var zero = ZeroStockFlow()
+    /// П-106: «Просмотры за 30 дней» (право «Аналитика»; старый сервер — раздела нет).
+    @StateObject private var visits = ProductVisitsModel()
     /// А5460: «Изменить остаток» (задать / прибавить / убавить) — лист.
     @State private var showStockSet = false
 
@@ -1207,6 +1209,9 @@ struct ProductEditView: View {
 
             if vm.productId != nil {
                 stockSection
+                if Session.shared.can("analytics") {
+                    ProductVisitsSection(report: visits.report)
+                }
                 photosSection
                 modifiersSection
             } else {
@@ -1314,6 +1319,11 @@ struct ProductEditView: View {
             if categories.isEmpty && fetchedCategories.isEmpty {
                 fetchedCategories = (try? await API.shared.categories()) ?? []
                 vm.categoryFractional = Self.fractionalMap(fetchedCategories)
+            }
+        }
+        .task(id: vm.productId) {
+            if let id = vm.productId, Session.shared.can("analytics") {
+                await visits.load(productId: id)
             }
         }
     }

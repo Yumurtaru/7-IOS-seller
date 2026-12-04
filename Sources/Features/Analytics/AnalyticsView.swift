@@ -356,6 +356,11 @@ struct AnalyticsView: View {
                 Label("Сводный отчёт", systemImage: "doc.text.magnifyingglass")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            Divider().overlay(Brand.border)
+            NavigationLink { VisitsView() } label: {
+                Label("Посещения", systemImage: "eye")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .foregroundColor(Brand.text)
     }
